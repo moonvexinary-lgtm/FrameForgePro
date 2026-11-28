@@ -208,11 +208,11 @@ fn reset_parameter(app: &mut App, clip: filmcraft_project::ClipId, effect: usize
     Ok(())
 }
 
-/// A point coordinate: a finite number, or `None` for `auto` (the project's
-/// NaN spelling) and for anything that is not a number at all. A point write
-/// needs both coordinates as JSON numbers, and JSON has no NaN, so `auto`
-/// cannot be sent to the engine.
-fn parse_point_coordinate(text: &str) -> Option<f64> {
+/// A coordinate of a point or wheel offset: a finite number, or `None` for
+/// `auto` (a point's NaN spelling) and for anything that is not a number at
+/// all. A two-coordinate write needs both as JSON numbers, and JSON has no
+/// NaN, so `auto` cannot be sent to the engine.
+fn parse_coordinate(text: &str) -> Option<f64> {
     let trimmed = text.trim();
     if trimmed.eq_ignore_ascii_case("auto") {
         return None;
@@ -387,7 +387,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                             draft.text.clone()
                         };
                         if crate::ui::chip_button(ui, &format!("ff-color-point-set-{}", p.id), "Set", "Set this point from two numbers").clicked() {
-                            match (parse_point_coordinate(&x_text), parse_point_coordinate(&y_text)) {
+                            match (parse_coordinate(&x_text), parse_coordinate(&y_text)) {
                                 (Some(x), Some(y)) => {
                                     let canonical_x = format!("{x:.1}");
                                     let canonical_y = format!("{y:.1}");
@@ -417,6 +417,42 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                             let text = draft.text.clone();
                             draft.loaded = text.clone();
                             writes.push((p.id.to_string(), serde_json::json!(text), None));
+                        }
+                    }
+                    filmcraft_project::ParamKind::Wheel => {
+                        // A wheel offset is an x/y pair in -1..1, stored as a
+                        // Vec2 exactly like a point. The row names both
+                        // numbers and Set writes them as `[x, y]`.
+                        let (x, y) = match &current {
+                            ParamValue::Vec2(v) => (v.x, v.y),
+                            _ => (0.0, 0.0),
+                        };
+                        let wheel_text = |v: f64| format!("{v:.2}");
+                        let x_text = {
+                            let draft = app.color_drafts.row(effect_index, &format!("{}.x", p.id), &wheel_text(x));
+                            ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-color-wheel-x-{}", p.id))).desired_width(52.0));
+                            draft.text.clone()
+                        };
+                        let y_text = {
+                            let draft = app.color_drafts.row(effect_index, &format!("{}.y", p.id), &wheel_text(y));
+                            ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-color-wheel-y-{}", p.id))).desired_width(52.0));
+                            draft.text.clone()
+                        };
+                        if crate::ui::chip_button(ui, &format!("ff-color-wheel-set-{}", p.id), "Set", "Set this wheel offset from two numbers").clicked() {
+                            match (parse_coordinate(&x_text), parse_coordinate(&y_text)) {
+                                (Some(x), Some(y)) => {
+                                    let canonical_x = format!("{x:.2}");
+                                    let canonical_y = format!("{y:.2}");
+                                    let draft = app.color_drafts.row(effect_index, &format!("{}.x", p.id), &canonical_x);
+                                    draft.loaded = canonical_x.clone();
+                                    draft.text = canonical_x;
+                                    let draft = app.color_drafts.row(effect_index, &format!("{}.y", p.id), &canonical_y);
+                                    draft.loaded = canonical_y.clone();
+                                    draft.text = canonical_y;
+                                    writes.push((p.id.to_string(), serde_json::json!([x, y]), animated.then_some(app.playhead.0)));
+                                }
+                                _ => invalid = Some("A wheel offset needs two numbers, e.g. 0.5 and -0.25".to_string()),
+                            }
                         }
                     }
                     _ => {
