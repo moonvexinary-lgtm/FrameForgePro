@@ -602,6 +602,45 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T56 - choice parameters from the Color panel (CI-verified, run 45746370968)
+
+`ParamKind::Choice` was the last parameter kind with no editor in the Color
+panel: every choice row fell through to "not editable in this workspace yet",
+even though the engine has always taken a choice by index or by name
+(`effects.setParam` resolves an option name through the definition, and
+`json_to_param` accepts the index).
+
+The row is a chip (`ff-color-choice-<param>`) showing the current option and
+its open/closed mark, with one chip per option
+(`ff-color-choice-<param>-option-<i>`) under the row. The list expands **in
+place** - the same layer, scroll area and frame as the row - rather than in an
+egui popup. That is not a style choice: a popup's first frame is a
+non-interactive sizing pass, and its area becomes hit-testable only a frame
+after it appears, so the frame loop's click on an option chip never resolved
+as a click. The first green attempt used `egui::Popup::menu` and its option
+click was dropped (run 45560099345: 185 passed, 1 failed - the document still
+read Normal). An inline list makes an option an ordinary chip click, the same
+path every other row edit already uses.
+
+The open list lives in `App::color_choice_open` as `color::ChoiceOpen` - clip,
+effect index and parameter id - so another clip or effect cannot inherit it.
+A pick writes once through `effects.setParam` and closes the list; picking the
+option that is already set only closes it.
+
+- **Test**: `ui_tests::the_color_panel_chooses_a_choice_option_through_the_frame_loop`
+  selects the opacity effect, opens `blend` and picks `Multiply` (index 3),
+  checks the document, undoes it with one Ctrl+Z, then reopens the list and
+  picks `Screen` (index 8) to prove it is not a one-step spinner.
+- **History**: red `903b4cc` failed on exactly the absent control (run
+  45555194129: 185 passed, 1 failed - "the choice row has a drop-down chip").
+  `e719f05` added the popup version, and its option click was dropped
+  (run 45560099345), so `bd9c01f` replaced the popup with the inline list.
+- **Limits**: the row reads the parameter's static value like the others;
+  Choice is `animatable: false` in the project crate, so it has no keyframe
+  row; the Point, Wheel, Curve and Text rows are still uneditable here.
+- **CI**: run 45746370968 - fmt, clippy `-D warnings`, check, **186 tests**,
+  release build and the binary self-test.
+
 ## T55 - angle parameters from the Color panel (CI-verified, run 45554348754)
 
 `ParamKind::Angle` is a plain `ParamValue::Float` in degrees: mirror's
@@ -2771,6 +2810,7 @@ with a real, user-installed runtime.
 | T53 | A colour parameter from the Color panel: the row shows the engine's `#rrggbb`/`#rrggbbaa` spelling in `ff-color-hex-<param>` with a `ff-color-hex-set-<param>` chip, parses through the engine's own `filmcraft_color`, writes the canonical hex string through `effects.setParam`, and refuses a malformed value unchanged; drafts are per effect and parameter (`color::HexDrafts`) so `tint`'s three colour rows cannot overwrite each other, with a UI test typing `ff8000`, checking the document, undoing, and refusing `zz` | CI-verified, run 45512169313 |
 | T54 | Colour keyframes from the Color panel: the keyframe gate admits `Float` and `Color`, colour key chips print `×#rrggbb@0.00s`, and a write of an animated parameter names `time: app.playhead.0` so Set lands on the key the stopwatch made instead of the session playhead; a UI test keys `tint/black` at 0 s and 2 s, writes `ff8000` onto the second key, deletes the first through its chip and restores it with one Ctrl+Z | CI-verified, run 45545815175 |
 | T55 | Angle parameters from the Color panel: an Angle has no range, so the row is a degrees text field (`ff-color-angle-<param>`) with a `Set` chip that parses a finite number (optional `°`), writes it through `effects.setParam`, refuses anything else with a status naming degrees, and joins the keyframe gate; `HexDrafts`/`HexDraft` became `Drafts`/`Draft` for the shared reload rule; a UI test writes 45 degrees on `mirror/angle`, keys it, undoes key and value, and refuses `sideways` | CI-verified, run 45554348754 |
+| T56 | Choice parameters from the Color panel: the row is a chip (`ff-color-choice-<param>`) whose option chips (`ff-color-choice-<param>-option-<i>`) expand in place under the row, on the same layer and frame - an egui popup's first frame is a non-interactive sizing pass, so its option click was dropped - and a pick writes the index through `effects.setParam` and closes the list; `App::color_choice_open` keys the open list on clip, effect and parameter; a UI test picks Multiply, undoes it with one Ctrl+Z, reopens and picks Screen | CI-verified, run 45746370968 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
