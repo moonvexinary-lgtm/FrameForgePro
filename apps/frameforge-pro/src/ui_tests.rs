@@ -2653,3 +2653,49 @@ fn the_color_panel_sets_a_point_through_the_frame_loop() {
     assert_eq!(bits(&h), before, "a malformed coordinate left the document alone");
     assert!(h.app.status.contains("numbers"), "the status names two numbers: {:?}", h.app.status);
 }
+
+#[test]
+fn the_color_panel_sets_a_text_parameter_through_the_frame_loop() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "lumetri"})).expect("a real colour effect applies to the placed clip");
+    let lumetri = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "lumetri"))
+        .expect("the clip now carries Lumetri Color");
+    let lut = |h: &Harness| -> Option<String> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(lumetri))
+            .and_then(|effect| effect.param("input_lut"))
+            .and_then(|param| match &param.value {
+                filmcraft_project::keyframe::ParamValue::Text(text) => Some(text.clone()),
+                _ => None,
+            })
+    };
+
+    h.app.color_effect = Some(lumetri);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(lut(&h), Some(String::new()), "the fixture LUT starts empty");
+
+    // A text parameter is a field and a Set chip, writing exactly what the
+    // field holds (including nothing, which clears it).
+    let field = egui::Id::new("ff-color-text-input_lut");
+    let set = egui::Id::new("ff-color-text-set-input_lut");
+    assert!(h.rect_of(field).is_some(), "the text row has a field");
+    assert!(h.rect_of(set).is_some(), "the text row has a Set button");
+    h.focus(field);
+    h.retype("looks/teal.cube");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(lut(&h), Some("looks/teal.cube".to_string()), "the text field wrote the LUT path (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(lut(&h), Some(String::new()), "one Ctrl+Z restores the empty LUT");
+}
