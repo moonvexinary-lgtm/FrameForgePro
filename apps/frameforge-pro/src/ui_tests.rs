@@ -2583,3 +2583,73 @@ fn the_color_panel_sets_a_float_precisely_through_the_frame_loop() {
     assert_eq!(scale(&h), Some(100.0), "a malformed number left the document alone");
     assert!(h.app.status.contains("number"), "the status names the value: {:?}", h.app.status);
 }
+
+#[test]
+fn the_color_panel_sets_a_point_through_the_frame_loop() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    let motion = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "motion"))
+        .expect("the placed clip carries the intrinsic motion effect");
+    let position = |h: &Harness| -> Option<(f64, f64)> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(motion))
+            .and_then(|effect| effect.param("position"))
+            .and_then(|param| match &param.value {
+                filmcraft_project::keyframe::ParamValue::Vec2(v) => Some((v.x, v.y)),
+                _ => None,
+            })
+    };
+    // A point coordinate may be NaN ("auto"), and NaN never equals itself.
+    let bits = |h: &Harness| position(h).map(|(x, y)| (x.to_bits(), y.to_bits()));
+
+    h.app.color_effect = Some(motion);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+
+    // A point is two numbers, so the row carries one field per coordinate and
+    // one Set chip: an exact pixel pair, with "auto" shown for a NaN ("auto")
+    // coordinate.
+    let fx = egui::Id::new("ff-color-point-x-position");
+    let fy = egui::Id::new("ff-color-point-y-position");
+    let set = egui::Id::new("ff-color-point-set-position");
+    assert!(h.rect_of(fx).is_some(), "the point row has an x field");
+    assert!(h.rect_of(fy).is_some(), "the point row has a y field");
+    assert!(h.rect_of(set).is_some(), "the point row has a Set button");
+    let before = bits(&h);
+    h.focus(fx);
+    h.retype("12");
+    h.context.memory_mut(|memory| memory.surrender_focus(fx));
+    h.frame(Vec::new());
+    h.focus(fy);
+    h.retype("-4");
+    h.context.memory_mut(|memory| memory.surrender_focus(fy));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(position(&h), Some((12.0, -4.0)), "the point row wrote 12, -4 (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(bits(&h), before, "one Ctrl+Z restores the original point");
+
+    // Both coordinates must be numbers; a word refuses the whole write.
+    h.app.selection = Some(clip);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    h.focus(fx);
+    h.retype("12");
+    h.context.memory_mut(|memory| memory.surrender_focus(fx));
+    h.frame(Vec::new());
+    h.focus(fy);
+    h.retype("wide");
+    h.context.memory_mut(|memory| memory.surrender_focus(fy));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(bits(&h), before, "a malformed coordinate left the document alone");
+    assert!(h.app.status.contains("numbers"), "the status names two numbers: {:?}", h.app.status);
+}
