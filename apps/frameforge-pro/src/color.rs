@@ -259,6 +259,26 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                         if ui.add(slider).changed() {
                             writes.push((p.id.to_string(), serde_json::json!(value), animated.then_some(app.playhead.0)));
                         }
+                        // A slider cannot name an exact value a person already
+                        // has in mind, so the row also carries a number field
+                        // and a Set chip. It follows the same draft rule as the
+                        // colour and angle rows: reload when the document value
+                        // changes, otherwise keep the edit in progress.
+                        let places = *decimals as usize;
+                        let document_value = current.as_f64().unwrap_or_default();
+                        let draft = app.color_drafts.row(effect_index, p.id, &format!("{document_value:.places$}"));
+                        ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-color-number-{}", p.id))).desired_width(64.0));
+                        if crate::ui::chip_button(ui, &format!("ff-color-number-set-{}", p.id), "Set", "Set this value precisely").clicked() {
+                            match draft.text.trim().parse::<f64>() {
+                                Ok(v) if v.is_finite() => {
+                                    let canonical = format!("{v:.places$}");
+                                    draft.loaded = canonical.clone();
+                                    draft.text = canonical;
+                                    writes.push((p.id.to_string(), serde_json::json!(v), animated.then_some(app.playhead.0)));
+                                }
+                                _ => invalid = Some("A number is required, e.g. 12.5".to_string()),
+                            }
+                        }
                     }
                     filmcraft_project::ParamKind::Bool => {
                         let value = current.as_bool().unwrap_or_default();
