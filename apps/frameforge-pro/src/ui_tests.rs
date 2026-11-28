@@ -2699,3 +2699,71 @@ fn the_color_panel_sets_a_text_parameter_through_the_frame_loop() {
     h.press(Key::Z, command(false));
     assert_eq!(lut(&h), Some(String::new()), "one Ctrl+Z restores the empty LUT");
 }
+
+#[test]
+fn the_color_panel_sets_a_wheel_offset_through_the_frame_loop() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "lumetri"})).expect("a real colour effect applies to the placed clip");
+    let lumetri = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "lumetri"))
+        .expect("the clip now carries Lumetri Color");
+    let wheel = |h: &Harness| -> Option<(f64, f64)> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(lumetri))
+            .and_then(|effect| effect.param("wheel_shadows"))
+            .and_then(|param| match &param.value {
+                filmcraft_project::keyframe::ParamValue::Vec2(v) => Some((v.x, v.y)),
+                _ => None,
+            })
+    };
+
+    h.app.color_effect = Some(lumetri);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(wheel(&h), Some((0.0, 0.0)), "the fixture shadow wheel starts neutral");
+
+    // A wheel offset is an x/y pair in -1..1; the row names exactly what the
+    // engine stores, one field per offset and one Set chip.
+    let fx = egui::Id::new("ff-color-wheel-x-wheel_shadows");
+    let fy = egui::Id::new("ff-color-wheel-y-wheel_shadows");
+    let set = egui::Id::new("ff-color-wheel-set-wheel_shadows");
+    assert!(h.rect_of(fx).is_some(), "the wheel row has an x field");
+    assert!(h.rect_of(fy).is_some(), "the wheel row has a y field");
+    assert!(h.rect_of(set).is_some(), "the wheel row has a Set button");
+    h.focus(fx);
+    h.retype("0.5");
+    h.context.memory_mut(|memory| memory.surrender_focus(fx));
+    h.frame(Vec::new());
+    h.focus(fy);
+    h.retype("-0.25");
+    h.context.memory_mut(|memory| memory.surrender_focus(fy));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(wheel(&h), Some((0.5, -0.25)), "the wheel row wrote 0.5, -0.25 (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(wheel(&h), Some((0.0, 0.0)), "one Ctrl+Z restores neutral");
+
+    // A word is not an offset, and the document keeps its value.
+    h.app.selection = Some(clip);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    h.focus(fx);
+    h.retype("0.5");
+    h.context.memory_mut(|memory| memory.surrender_focus(fx));
+    h.frame(Vec::new());
+    h.focus(fy);
+    h.retype("warm");
+    h.context.memory_mut(|memory| memory.surrender_focus(fy));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(wheel(&h), Some((0.0, 0.0)), "a malformed offset left the document alone");
+    assert!(h.app.status.contains("numbers"), "the status names two numbers: {:?}", h.app.status);
+}
