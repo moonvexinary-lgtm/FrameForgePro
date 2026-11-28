@@ -208,6 +208,18 @@ fn reset_parameter(app: &mut App, clip: filmcraft_project::ClipId, effect: usize
     Ok(())
 }
 
+/// A point coordinate: a finite number, or `None` for `auto` (the project's
+/// NaN spelling) and for anything that is not a number at all. A point write
+/// needs both coordinates as JSON numbers, and JSON has no NaN, so `auto`
+/// cannot be sent to the engine.
+fn parse_point_coordinate(text: &str) -> Option<f64> {
+    let trimmed = text.trim();
+    if trimmed.eq_ignore_ascii_case("auto") {
+        return None;
+    }
+    trimmed.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
 /// The selected effect's parameter rows, written through `effects.setParam`.
 fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::ClipId) {
     let Some(effect_index) = app.color_effect else {
@@ -348,6 +360,46 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     writes.push((p.id.to_string(), serde_json::json!(deg), animated.then_some(app.playhead.0)));
                                 }
                                 _ => invalid = Some("An angle is a number of degrees, e.g. 45 or -60".to_string()),
+                            }
+                        }
+                    }
+                    filmcraft_project::ParamKind::Point => {
+                        // A point is two coordinates, and the engine takes the
+                        // pair as `[x, y]`. A NaN coordinate is the project's
+                        // "auto" spelling, but JSON cannot carry NaN, so a
+                        // write needs both coordinates spelled as numbers.
+                        let (x, y) = match &current {
+                            ParamValue::Vec2(v) => (v.x, v.y),
+                            _ => (f64::NAN, f64::NAN),
+                        };
+                        let point_text = |v: f64| if v.is_nan() { "auto".to_string() } else { format!("{v:.1}") };
+                        // The two fields need two drafts at once, and a draft
+                        // borrow is exclusive, so each field's text is read
+                        // before the next draft is asked for.
+                        let x_text = {
+                            let draft = app.color_drafts.row(effect_index, &format!("{}.x", p.id), &point_text(x));
+                            ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-color-point-x-{}", p.id))).desired_width(52.0));
+                            draft.text.clone()
+                        };
+                        let y_text = {
+                            let draft = app.color_drafts.row(effect_index, &format!("{}.y", p.id), &point_text(y));
+                            ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-color-point-y-{}", p.id))).desired_width(52.0));
+                            draft.text.clone()
+                        };
+                        if crate::ui::chip_button(ui, &format!("ff-color-point-set-{}", p.id), "Set", "Set this point from two numbers").clicked() {
+                            match (parse_point_coordinate(&x_text), parse_point_coordinate(&y_text)) {
+                                (Some(x), Some(y)) => {
+                                    let canonical_x = format!("{x:.1}");
+                                    let canonical_y = format!("{y:.1}");
+                                    let draft = app.color_drafts.row(effect_index, &format!("{}.x", p.id), &canonical_x);
+                                    draft.loaded = canonical_x.clone();
+                                    draft.text = canonical_x;
+                                    let draft = app.color_drafts.row(effect_index, &format!("{}.y", p.id), &canonical_y);
+                                    draft.loaded = canonical_y.clone();
+                                    draft.text = canonical_y;
+                                    writes.push((p.id.to_string(), serde_json::json!([x, y]), animated.then_some(app.playhead.0)));
+                                }
+                                _ => invalid = Some("A point needs two numbers, e.g. 12 and -4".to_string()),
                             }
                         }
                     }
