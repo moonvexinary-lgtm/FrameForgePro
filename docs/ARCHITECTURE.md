@@ -602,6 +602,38 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T57 - a precise number on Float rows in the Color panel (CI-verified, run 46170965540)
+
+Every `ParamKind::Float` row had only a slider. A slider is honest about a
+range, but it cannot name a value a person already has in mind, and it cannot
+hit an exact number without dragging.
+
+Each Float row now carries a number field (`ff-color-number-<param>`) and a
+`Set` chip (`ff-color-number-set-<param>`) beside its slider. The field shows
+the definition's own decimal count and follows the shared `Drafts` rule: it
+reloads when the document value changes (an undo, Reset, a keyframe) and
+otherwise keeps an edit in progress. Set parses a finite number, writes it
+through `effects.setParam` - naming `app.playhead` when the parameter is
+animated, exactly as the slider's write does - and canonicalises the field to
+the definition's decimals. Anything else leaves the document alone with a
+status naming a number.
+
+The slider is unchanged, so a drag still writes continuously; both editors
+reach their parameter through the same draft key, effect index plus parameter
+id, so they cannot overwrite another row's edit.
+
+- **Test**: `ui_tests::the_color_panel_sets_a_float_precisely_through_the_frame_loop`
+  types 12.5 on `motion/scale`, checks the document, restores 100 with one
+  Ctrl+Z, then refuses `wide` unchanged with a status naming a number.
+- **History**: red `3a8c941` failed on exactly the absent control (run
+  46169564042: 186 passed, 1 failed - "the float row has a precise number
+  field"); green `e3c3e20`.
+- **Limits**: the row reads the parameter's static value like the others; the
+  slider still has no explicit id, so the number field is the testable editor;
+  the pixel (Point) rows remain uneditable here.
+- **CI**: run 46170965540 - fmt, clippy `-D warnings`, check, **187 tests**,
+  release build and the binary self-test.
+
 ## T56 - choice parameters from the Color panel (CI-verified, run 45746370968)
 
 `ParamKind::Choice` was the last parameter kind with no editor in the Color
@@ -2811,6 +2843,7 @@ with a real, user-installed runtime.
 | T54 | Colour keyframes from the Color panel: the keyframe gate admits `Float` and `Color`, colour key chips print `×#rrggbb@0.00s`, and a write of an animated parameter names `time: app.playhead.0` so Set lands on the key the stopwatch made instead of the session playhead; a UI test keys `tint/black` at 0 s and 2 s, writes `ff8000` onto the second key, deletes the first through its chip and restores it with one Ctrl+Z | CI-verified, run 45545815175 |
 | T55 | Angle parameters from the Color panel: an Angle has no range, so the row is a degrees text field (`ff-color-angle-<param>`) with a `Set` chip that parses a finite number (optional `°`), writes it through `effects.setParam`, refuses anything else with a status naming degrees, and joins the keyframe gate; `HexDrafts`/`HexDraft` became `Drafts`/`Draft` for the shared reload rule; a UI test writes 45 degrees on `mirror/angle`, keys it, undoes key and value, and refuses `sideways` | CI-verified, run 45554348754 |
 | T56 | Choice parameters from the Color panel: the row is a chip (`ff-color-choice-<param>`) whose option chips (`ff-color-choice-<param>-option-<i>`) expand in place under the row, on the same layer and frame - an egui popup's first frame is a non-interactive sizing pass, so its option click was dropped - and a pick writes the index through `effects.setParam` and closes the list; `App::color_choice_open` keys the open list on clip, effect and parameter; a UI test picks Multiply, undoes it with one Ctrl+Z, reopens and picks Screen | CI-verified, run 45746370968 |
+| T57 | Precise Float entry in the Color panel: every Float row carries a number field (`ff-color-number-<param>`) and a `Set` chip showing the definition's decimals, writing a finite number through `effects.setParam` (at the playhead when animated) and refusing anything else with a status naming a number, sharing the colour/angle draft rule; a UI test writes 12.5 to `motion/scale`, undoes it, and refuses a word | CI-verified, run 46170965540 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
