@@ -110,6 +110,36 @@ impl Harness {
         self.click_at(pos);
     }
 
+    /// The rect a click can actually reach. egui clips interaction to the
+    /// visible part of a scroll viewport, so a row below the fold still has a
+    /// `rect` but an empty interaction rect.
+    fn interact_rect_of(&self, id: egui::Id) -> Option<Rect> {
+        self.context.read_response(id).map(|response| response.interact_rect)
+    }
+
+    /// Wheel the panel until `id` is clickable, the way a person scrolls to a
+    /// row below the fold: the pointer stays over the list at `anchor` (a
+    /// control near the top) and each frame carries a small wheel step, small
+    /// enough that egui applies it at once instead of smoothing it over the
+    /// next frames.
+    fn scroll_into_view(&mut self, id: egui::Id, anchor: egui::Id) {
+        let pos = self.rect_of(anchor).unwrap_or_else(|| panic!("no widget registered for {anchor:?}")).center();
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for _ in 0..400 {
+            let reachable = self.rect_of(id).zip(self.interact_rect_of(id)).is_some_and(|(rect, interact)| interact.contains(rect.center()));
+            if reachable {
+                return;
+            }
+            self.frame(vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -6.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        panic!("could not scroll {id:?} into view");
+    }
+
     /// Move keyboard focus to a widget egui has already laid out, then run a
     /// frame so the widget sees the focus and its text cursor is live.
     fn focus(&mut self, id: egui::Id) {
@@ -2738,6 +2768,11 @@ fn the_color_panel_sets_a_wheel_offset_through_the_frame_loop() {
     assert!(h.rect_of(fx).is_some(), "the wheel row has an x field");
     assert!(h.rect_of(fy).is_some(), "the wheel row has a y field");
     assert!(h.rect_of(set).is_some(), "the wheel row has a Set button");
+    // Lumetri has dozens of rows and the wheels sit below the fold, so scroll
+    // the list to this row the way a person does: the pointer stays on the
+    // first row's reset chip, which marks the top of the list.
+    let anchor = egui::Id::new("ff-color-reset-param-basic_on");
+    h.scroll_into_view(set, anchor);
     h.focus(fx);
     h.retype("0.5");
     h.context.memory_mut(|memory| memory.surrender_focus(fx));
@@ -2755,6 +2790,8 @@ fn the_color_panel_sets_a_wheel_offset_through_the_frame_loop() {
     h.app.selection = Some(clip);
     h.frame(Vec::new());
     h.frame(Vec::new());
+    // The undo cleared the selection, so the panel came back from the top.
+    h.scroll_into_view(set, anchor);
     h.focus(fx);
     h.retype("0.5");
     h.context.memory_mut(|memory| memory.surrender_focus(fx));
