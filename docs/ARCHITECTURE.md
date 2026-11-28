@@ -602,6 +602,38 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T58 - point parameters from the Color panel (CI-verified, run 46177225387)
+
+`ParamKind::Point` is a `ParamValue::Vec2`, and `motion/position` and `anchor`
+default to NaN - the project's `auto`, meaning "follow the frame". The row had
+no arm, so both said "not editable in this workspace yet".
+
+The row now carries one field per coordinate
+(`ff-color-point-x-<param>`, `ff-color-point-y-<param>`) and a `Set` chip
+(`ff-color-point-set-<param>`). A NaN coordinate is shown as `auto`; Set parses
+both fields as finite numbers and writes `[x, y]` through `effects.setParam`,
+naming `app.playhead` when the parameter is animated. JSON has no NaN and the
+command layer has no other spelling for `auto`, so a write needs two numbers;
+anything else leaves the document alone with a status naming two numbers.
+
+The two fields are two drafts over one map, and a draft borrow is exclusive,
+so each field's text is read before the next draft is asked for. The drafts are
+keyed `.x`/`.y` beside the parameter id and follow the shared reload rule.
+
+- **Test**: `ui_tests::the_color_panel_sets_a_point_through_the_frame_loop`
+  types 12 and -4 on `motion/position`, checks the document, restores the
+  original point (compared by bits, because an `auto` coordinate is NaN) with
+  one Ctrl+Z, then refuses `wide` unchanged.
+- **History**: red `9c620c0` failed on exactly the absent control (run
+  46175585631: 187 passed, 1 failed - "the point row has an x field"); green
+  `b16ef6e`.
+- **Limits**: `auto` cannot be written back through the command layer, so
+  setting one coordinate of an auto point needs both typed; Point is animatable
+  in the project crate but the keyframe row's gate still covers only Float,
+  Color and Angle.
+- **CI**: run 46177225387 - fmt, clippy `-D warnings`, check, **188 tests**,
+  release build and the binary self-test.
+
 ## T57 - a precise number on Float rows in the Color panel (CI-verified, run 46170965540)
 
 Every `ParamKind::Float` row had only a slider. A slider is honest about a
@@ -2844,6 +2876,7 @@ with a real, user-installed runtime.
 | T55 | Angle parameters from the Color panel: an Angle has no range, so the row is a degrees text field (`ff-color-angle-<param>`) with a `Set` chip that parses a finite number (optional `°`), writes it through `effects.setParam`, refuses anything else with a status naming degrees, and joins the keyframe gate; `HexDrafts`/`HexDraft` became `Drafts`/`Draft` for the shared reload rule; a UI test writes 45 degrees on `mirror/angle`, keys it, undoes key and value, and refuses `sideways` | CI-verified, run 45554348754 |
 | T56 | Choice parameters from the Color panel: the row is a chip (`ff-color-choice-<param>`) whose option chips (`ff-color-choice-<param>-option-<i>`) expand in place under the row, on the same layer and frame - an egui popup's first frame is a non-interactive sizing pass, so its option click was dropped - and a pick writes the index through `effects.setParam` and closes the list; `App::color_choice_open` keys the open list on clip, effect and parameter; a UI test picks Multiply, undoes it with one Ctrl+Z, reopens and picks Screen | CI-verified, run 45746370968 |
 | T57 | Precise Float entry in the Color panel: every Float row carries a number field (`ff-color-number-<param>`) and a `Set` chip showing the definition's decimals, writing a finite number through `effects.setParam` (at the playhead when animated) and refusing anything else with a status naming a number, sharing the colour/angle draft rule; a UI test writes 12.5 to `motion/scale`, undoes it, and refuses a word | CI-verified, run 46170965540 |
+| T58 | Point parameters from the Color panel: a NaN coordinate (the project's `auto`) shows as `auto`, two fields (`ff-color-point-x/y-<param>`) and a `Set` chip write `[x, y]` through `effects.setParam` (at the playhead when animated), and anything that is not two finite numbers is refused with a status naming two numbers; the two fields' drafts are read one at a time because a draft borrow is exclusive; a UI test writes 12, -4 on `motion/position`, undoes it back to the original point bits, and refuses a word | CI-verified, run 46177225387 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
