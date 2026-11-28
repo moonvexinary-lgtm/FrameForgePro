@@ -403,6 +403,22 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                             }
                         }
                     }
+                    filmcraft_project::ParamKind::Text => {
+                        // Text is a plain string in the document and the
+                        // engine takes a JSON string; Set writes exactly what
+                        // the field holds, so an empty field clears it.
+                        let current_text = match &current {
+                            ParamValue::Text(text) => text.clone(),
+                            _ => String::new(),
+                        };
+                        let draft = app.color_drafts.row(effect_index, p.id, &current_text);
+                        ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-color-text-{}", p.id))).desired_width(140.0));
+                        if crate::ui::chip_button(ui, &format!("ff-color-text-set-{}", p.id), "Set", "Set this text").clicked() {
+                            let text = draft.text.clone();
+                            draft.loaded = text.clone();
+                            writes.push((p.id.to_string(), serde_json::json!(text), None));
+                        }
+                    }
                     _ => {
                         ui.label(format!("{} — not editable in this workspace yet", p.label));
                     }
