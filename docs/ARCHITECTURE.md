@@ -602,6 +602,30 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T59 - text parameters from the Color panel (CI-verified, run 46182640071)
+
+`ParamKind::Text` had no arm either, so Lumetri Color's Input LUT and Look LUT
+said "not editable in this workspace yet", even though the engine takes a JSON
+string (`json_to_param`'s Text branch).
+
+The row is a field (`ff-color-text-<param>`) and a `Set` chip
+(`ff-color-text-set-<param>`). Set writes exactly what the field holds through
+`effects.setParam`, so an empty field clears the value. The draft reloads with
+the document value like the other rows. Text is `animatable: false` in the
+project crate, so the write names no keyframe time.
+
+- **Test**: `ui_tests::the_color_panel_sets_a_text_parameter_through_the_frame_loop`
+  writes `looks/teal.cube` to `lumetri/input_lut`, checks the document, then
+  restores the empty value with one Ctrl+Z.
+- **History**: red `5741d49` failed on exactly the absent control (run
+  46181291960: 188 passed, 1 failed - "the text row has a field"); green
+  `49aba09`.
+- **Limits**: the panel does not check that a LUT path exists - the engine
+  resolves it when it renders, and the document stores the text as typed. Curve,
+  wheel and path rows are still uneditable here.
+- **CI**: run 46182640071 - fmt, clippy `-D warnings`, check, **189 tests**,
+  release build and the binary self-test.
+
 ## T58 - point parameters from the Color panel (CI-verified, run 46177225387)
 
 `ParamKind::Point` is a `ParamValue::Vec2`, and `motion/position` and `anchor`
@@ -2877,6 +2901,7 @@ with a real, user-installed runtime.
 | T56 | Choice parameters from the Color panel: the row is a chip (`ff-color-choice-<param>`) whose option chips (`ff-color-choice-<param>-option-<i>`) expand in place under the row, on the same layer and frame - an egui popup's first frame is a non-interactive sizing pass, so its option click was dropped - and a pick writes the index through `effects.setParam` and closes the list; `App::color_choice_open` keys the open list on clip, effect and parameter; a UI test picks Multiply, undoes it with one Ctrl+Z, reopens and picks Screen | CI-verified, run 45746370968 |
 | T57 | Precise Float entry in the Color panel: every Float row carries a number field (`ff-color-number-<param>`) and a `Set` chip showing the definition's decimals, writing a finite number through `effects.setParam` (at the playhead when animated) and refusing anything else with a status naming a number, sharing the colour/angle draft rule; a UI test writes 12.5 to `motion/scale`, undoes it, and refuses a word | CI-verified, run 46170965540 |
 | T58 | Point parameters from the Color panel: a NaN coordinate (the project's `auto`) shows as `auto`, two fields (`ff-color-point-x/y-<param>`) and a `Set` chip write `[x, y]` through `effects.setParam` (at the playhead when animated), and anything that is not two finite numbers is refused with a status naming two numbers; the two fields' drafts are read one at a time because a draft borrow is exclusive; a UI test writes 12, -4 on `motion/position`, undoes it back to the original point bits, and refuses a word | CI-verified, run 46177225387 |
+| T59 | Text parameters from the Color panel: a field (`ff-color-text-<param>`) and a `Set` chip write exactly what the field holds through `effects.setParam`, so an empty field clears the value; Text is not animatable, so no time is named; a UI test writes `looks/teal.cube` to `lumetri/input_lut` and restores the empty value with one Ctrl+Z | CI-verified, run 46182640071 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
