@@ -2528,3 +2528,58 @@ fn the_color_panel_chooses_a_choice_option_through_the_frame_loop() {
     h.click(egui::Id::new("ff-color-choice-blend-option-8"));
     assert_eq!(blend(&h), Some(8), "a second pick chose Screen (status {:?})", h.app.status);
 }
+
+#[test]
+fn the_color_panel_sets_a_float_precisely_through_the_frame_loop() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    let motion = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "motion"))
+        .expect("the placed clip carries the intrinsic motion effect");
+    let scale = |h: &Harness| -> Option<f64> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(motion))
+            .and_then(|effect| effect.param("scale"))
+            .and_then(|param| param.value.as_f64())
+    };
+
+    h.app.color_effect = Some(motion);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(scale(&h), Some(100.0), "the fixture scale starts at 100");
+
+    // A slider cannot name a value a person already has in mind, so the Float
+    // row carries a precise number field beside it. The field and Set have
+    // explicit ids, so the write is an ordinary click.
+    let field = egui::Id::new("ff-color-number-scale");
+    let set = egui::Id::new("ff-color-number-set-scale");
+    assert!(h.rect_of(field).is_some(), "the float row has a precise number field");
+    assert!(h.rect_of(set).is_some(), "the float row has a Set button");
+    h.focus(field);
+    h.retype("12.5");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(scale(&h), Some(12.5), "the number field wrote 12.5 (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(scale(&h), Some(100.0), "one Ctrl+Z restores 100");
+
+    // A word is not a number, and the document keeps its value.
+    h.app.selection = Some(clip);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    h.focus(field);
+    h.retype("wide");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(scale(&h), Some(100.0), "a malformed number left the document alone");
+    assert!(h.app.status.contains("number"), "the status names the value: {:?}", h.app.status);
+}
