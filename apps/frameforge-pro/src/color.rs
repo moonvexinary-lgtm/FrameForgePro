@@ -220,6 +220,36 @@ fn parse_coordinate(text: &str) -> Option<f64> {
     trimmed.parse::<f64>().ok().filter(|value| value.is_finite())
 }
 
+/// A curve as the panel spells it: `x,y` pairs separated by spaces (for
+/// example `0,0 0.5,0.25 1,1`). Both coordinates are the project's 0..1 curve
+/// domain, x must rise from point to point, and an empty field is an empty
+/// curve - the default state of the hue curves.
+fn parse_curve(text: &str) -> Option<Vec<[f32; 2]>> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut points: Vec<[f32; 2]> = Vec::new();
+    for token in trimmed.split_whitespace() {
+        let (x, y) = token.split_once(',')?;
+        let x: f32 = x.trim().parse().ok()?;
+        let y: f32 = y.trim().parse().ok()?;
+        if !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+            return None;
+        }
+        if points.last().is_some_and(|last| x <= last[0]) {
+            return None;
+        }
+        points.push([x, y]);
+    }
+    Some(points)
+}
+
+/// The same spelling back from the document, so the field round-trips.
+fn format_curve(points: &[[f32; 2]]) -> String {
+    points.iter().map(|point| format!("{},{}", point[0], point[1])).collect::<Vec<_>>().join(" ")
+}
+
 /// The selected effect's parameter rows, written through `effects.setParam`.
 fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::ClipId) {
     let Some(effect_index) = app.color_effect else {
@@ -452,6 +482,36 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     writes.push((p.id.to_string(), serde_json::json!([x, y]), animated.then_some(app.playhead.0)));
                                 }
                                 _ => invalid = Some("A wheel offset needs two numbers, e.g. 0.5 and -0.25".to_string()),
+                            }
+                        }
+                    }
+                    filmcraft_project::ParamKind::Curve { .. } => {
+                        // A curve is control points in the project's 0..1
+                        // domain, stored as `[[x, y], ...]`. The field spells
+                        // the points as `x,y` pairs so the whole curve is one
+                        // line of text; x must rise, because a point set with
+                        // two values at one x has no single reading.
+                        let points = match &current {
+                            ParamValue::Curve(points) => points.clone(),
+                            _ => Vec::new(),
+                        };
+                        let text = format_curve(&points);
+                        let draft = app.color_drafts.row(effect_index, p.id, &text);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut draft.text)
+                                .id(egui::Id::new(format!("ff-color-curve-{}", p.id)))
+                                .desired_width(180.0)
+                                .hint_text("0,0 0.5,0.25 1,1"),
+                        );
+                        if crate::ui::chip_button(ui, &format!("ff-color-curve-set-{}", p.id), "Set", "Set this curve from x,y points").clicked() {
+                            match parse_curve(&draft.text) {
+                                Some(points) => {
+                                    let text = format_curve(&points);
+                                    draft.loaded = text.clone();
+                                    draft.text = text;
+                                    writes.push((p.id.to_string(), serde_json::json!(points), None));
+                                }
+                                None => invalid = Some("A curve is points like 0,0 0.5,0.25 1,1, each in 0..1 with x rising".to_string()),
                             }
                         }
                     }
