@@ -290,7 +290,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
         .map(|(_, item)| item.source_time_at(app.playhead.clamp(item.start, (item.end() - filmcraft_time::Tick(1)).max(item.start))))
         .unwrap_or(app.playhead);
 
-    let mut writes: Vec<(String, serde_json::Value, Option<i64>)> = Vec::new();
+    let mut writes: Vec<(String, serde_json::Value, Option<i64>, bool, bool)> = Vec::new();
     let mut resets: Vec<String> = Vec::new();
     let mut key_toggles: Vec<String> = Vec::new();
     let mut deletions: Vec<(String, i64)> = Vec::new();
@@ -316,8 +316,18 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                         if *decimals <= 1 {
                             slider = slider.integer();
                         }
-                        if ui.add(slider).changed() {
-                            writes.push((p.id.to_string(), serde_json::json!(value), animated.then_some(app.playhead.0)));
+                        // A drag of the slider is one undo step: `merge` gives
+                        // every frame of the drag the same history key and
+                        // `begin` starts a new step on the press frame (and on
+                        // each keyboard change, which is not a drag). The press
+                        // frame already writes - the slider jumps to the press
+                        // position - so every later frame of the drag is
+                        // `dragged()` and merges into that step. A Set chip is
+                        // one command, so it needs neither.
+                        let response = ui.add(slider);
+                        if response.changed() {
+                            let begin = !response.dragged();
+                            writes.push((p.id.to_string(), serde_json::json!(value), animated.then_some(app.playhead.0), true, begin));
                         }
                         // A slider cannot name an exact value a person already
                         // has in mind, so the row also carries a number field
@@ -334,7 +344,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     let canonical = format!("{v:.places$}");
                                     draft.loaded = canonical.clone();
                                     draft.text = canonical;
-                                    writes.push((p.id.to_string(), serde_json::json!(v), animated.then_some(app.playhead.0)));
+                                    writes.push((p.id.to_string(), serde_json::json!(v), animated.then_some(app.playhead.0), false, false));
                                 }
                                 _ => invalid = Some("A number is required, e.g. 12.5".to_string()),
                             }
@@ -343,7 +353,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                     filmcraft_project::ParamKind::Bool => {
                         let value = current.as_bool().unwrap_or_default();
                         if crate::ui::check_button(ui, &format!("ff-color-toggle-{}", p.id), value, p.label, "Toggle this parameter").clicked() {
-                            writes.push((p.id.to_string(), serde_json::json!(!value), None));
+                            writes.push((p.id.to_string(), serde_json::json!(!value), None, false, false));
                         }
                     }
                     filmcraft_project::ParamKind::Choice(options) => {
@@ -379,7 +389,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     let hex = filmcraft_color::to_hex(color);
                                     draft.loaded = hex.clone();
                                     draft.text = hex.clone();
-                                    writes.push((p.id.to_string(), serde_json::json!(hex), animated.then_some(app.playhead.0)));
+                                    writes.push((p.id.to_string(), serde_json::json!(hex), animated.then_some(app.playhead.0), false, false));
                                 }
                                 None => invalid = Some("A colour is #rrggbb or #rrggbbaa".to_string()),
                             }
@@ -405,7 +415,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     let canonical = format!("{deg:.1}");
                                     draft.loaded = canonical.clone();
                                     draft.text = canonical;
-                                    writes.push((p.id.to_string(), serde_json::json!(deg), animated.then_some(app.playhead.0)));
+                                    writes.push((p.id.to_string(), serde_json::json!(deg), animated.then_some(app.playhead.0), false, false));
                                 }
                                 _ => invalid = Some("An angle is a number of degrees, e.g. 45 or -60".to_string()),
                             }
@@ -445,7 +455,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     let draft = app.color_drafts.row(effect_index, &format!("{}.y", p.id), &canonical_y);
                                     draft.loaded = canonical_y.clone();
                                     draft.text = canonical_y;
-                                    writes.push((p.id.to_string(), serde_json::json!([x, y]), animated.then_some(app.playhead.0)));
+                                    writes.push((p.id.to_string(), serde_json::json!([x, y]), animated.then_some(app.playhead.0), false, false));
                                 }
                                 _ => invalid = Some("A point needs two numbers, e.g. 12 and -4".to_string()),
                             }
@@ -464,7 +474,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                         if crate::ui::chip_button(ui, &format!("ff-color-text-set-{}", p.id), "Set", "Set this text").clicked() {
                             let text = draft.text.clone();
                             draft.loaded = text.clone();
-                            writes.push((p.id.to_string(), serde_json::json!(text), None));
+                            writes.push((p.id.to_string(), serde_json::json!(text), None, false, false));
                         }
                     }
                     filmcraft_project::ParamKind::Wheel => {
@@ -497,7 +507,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     let draft = app.color_drafts.row(effect_index, &format!("{}.y", p.id), &canonical_y);
                                     draft.loaded = canonical_y.clone();
                                     draft.text = canonical_y;
-                                    writes.push((p.id.to_string(), serde_json::json!([x, y]), animated.then_some(app.playhead.0)));
+                                    writes.push((p.id.to_string(), serde_json::json!([x, y]), animated.then_some(app.playhead.0), false, false));
                                 }
                                 _ => invalid = Some("A wheel offset needs two numbers, e.g. 0.5 and -0.25".to_string()),
                             }
@@ -527,7 +537,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                     let text = format_curve(&points);
                                     draft.loaded = text.clone();
                                     draft.text = text;
-                                    writes.push((p.id.to_string(), serde_json::json!(points), None));
+                                    writes.push((p.id.to_string(), serde_json::json!(points), None, false, false));
                                 }
                                 None => invalid = Some("A curve is points like 0,0 0.5,0.25 1,1, each in 0..1 with x rising".to_string()),
                             }
@@ -559,7 +569,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                 if let Some(index) = picked {
                     app.color_choice_open = None;
                     if index != current_index {
-                        writes.push((p.id.to_string(), serde_json::json!(index), None));
+                        writes.push((p.id.to_string(), serde_json::json!(index), None, false, false));
                     }
                 }
             }
@@ -614,7 +624,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
     if let Some(message) = invalid {
         app.status = message;
     }
-    for (param, value, time) in writes {
+    for (param, value, time, merge, begin) in writes {
         let mut params = serde_json::json!({"clip": clip.0, "effect": effect_index, "param": param, "value": value});
         // An animated parameter's write is a keyframe write: name the
         // playhead the row displays, rather than letting the engine fall back
@@ -623,6 +633,14 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
         // must not write somewhere else.
         if let Some(t) = time {
             params["time"] = serde_json::json!(t);
+        }
+        // A slider drag shares one history key; `begin` opens a new step on
+        // the press frame.
+        if merge {
+            params["merge"] = serde_json::json!(true);
+        }
+        if begin {
+            params["begin"] = serde_json::json!(true);
         }
         if let Err(e) = app.execute("effects.setParam", params) {
             app.status = e;
