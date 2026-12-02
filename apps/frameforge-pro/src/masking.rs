@@ -245,6 +245,37 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
         if inv_changed {
             set_mask(app, clip, effect, index, serde_json::json!({ "inverted": inv }));
         }
+        ui::section(&mut panel, "PATH");
+        // The path is spelled as the x,y pixel pairs the engine's own
+        // `[[x, y], ...]` form takes. A draft keeps the typed text while the
+        // document still holds the old path, and reloads after Set or an undo
+        // changes it - the same rule as the Color panel's fields.
+        let path_text = format_mask_path(&mask["path"]);
+        let mut path_write: Option<serde_json::Value> = None;
+        let mut path_invalid = false;
+        {
+            let width = panel.available_width();
+            let draft = app.color_drafts.row(effect, &format!("mask{index}.path"), &path_text);
+            panel.add_sized([width, 22.0], egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new("ff-mask-path")));
+            if crate::ui::chip_button(&mut panel, "ff-mask-path-set", "Set", "Set this mask's path from x,y points").clicked() {
+                match parse_mask_path(&draft.text) {
+                    Some(points) => {
+                        let canonical = format_mask_points(&points);
+                        draft.loaded = canonical.clone();
+                        draft.text = canonical;
+                        path_write = Some(serde_json::json!({ "path": points }));
+                    }
+                    None => path_invalid = true,
+                }
+            }
+        }
+        panel.label(ui::hint("Path points as x,y pairs in mask pixels, e.g. 100,100 400,100 400,300."));
+        if let Some(path) = path_write {
+            set_mask(app, clip, effect, index, path);
+        }
+        if path_invalid {
+            app.status = "A mask path needs at least three x,y points, e.g. 100,100 400,100 400,300".to_string();
+        }
         ui::section(&mut panel, "TRACKING");
         panel.label(ui::hint(&format!("{keyframes} path keyframe(s)")));
         panel.horizontal(|ui| {
@@ -288,6 +319,37 @@ fn set_mask(app: &mut App, clip: ClipId, effect: usize, mask: usize, extra: serd
         Ok(_) => app.status = "Mask updated".to_string(),
         Err(e) => app.status = e,
     }
+}
+
+/// A mask path as the panel spells it: the listed vertices' points as `x,y`
+/// pairs separated by spaces, one decimal, in the mask's pixel space.
+fn format_mask_path(path: &serde_json::Value) -> String {
+    let points: Vec<[f64; 2]> = path["vertices"]
+        .as_array()
+        .map(|vertices| vertices.iter().filter_map(|v| Some([v["p"][0].as_f64()?, v["p"][1].as_f64()?])).collect())
+        .unwrap_or_default();
+    format_mask_points(&points)
+}
+
+fn format_mask_points(points: &[[f64; 2]]) -> String {
+    points.iter().map(|[x, y]| format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ")
+}
+
+/// A path from the field: `x,y` pairs separated by spaces, each coordinate
+/// finite. A mask needs at least three points, and unlike a curve its x need
+/// not rise - an outline may go back and forth.
+fn parse_mask_path(text: &str) -> Option<Vec<[f64; 2]>> {
+    let mut points = Vec::new();
+    for token in text.split_whitespace() {
+        let (x, y) = token.split_once(',')?;
+        let x: f64 = x.trim().parse().ok()?;
+        let y: f64 = y.trim().parse().ok()?;
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        points.push([x, y]);
+    }
+    (points.len() >= 3).then_some(points)
 }
 
 fn track_mask(app: &mut App, clip: ClipId, effect: usize, mask: usize, backward: bool) {
