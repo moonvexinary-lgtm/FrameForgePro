@@ -602,6 +602,33 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T62 - keyframes on point and wheel rows (CI-verified, run 46810643163)
+
+`motion/position`, `motion/anchor` and Lumetri's wheel offsets are `Vec2`
+parameters and `animatable: true` in the project crate, but the Color panel's
+stopwatch gate listed only Float, Color and Angle. A point or wheel track could
+be keyed by the engine but not from the panel.
+
+The gate now includes `Point` and `Wheel`. The chip spelling moves into
+`key_chip_text`: a colour keeps its hex, a Vec2 key reads as `x,y` with two
+decimals (the wheel fields' precision), and any other scalar keeps one decimal -
+the old `as_f64()` fallback printed `×0.0` for every Vec2 key.
+
+- **Test**: `ui_tests::the_color_panel_keys_a_point_and_a_wheel_through_the_frame_loop`
+  keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key through the
+  point row, deletes the 0 s key and restores it with one Ctrl+Z, then keys
+  `lumetri/wheel_shadows` at 0.5, -0.25 and checks its chip is rendered. The
+  wheel row is below Lumetri's fold, so the test scrolls to it first (T60's
+  `scroll_into_view`). `color::tests::a_key_chip_spells_each_kind_in_its_own_units`
+  pins the scalar, `x,y` and hex spellings.
+- **History**: red `cc62a93` failed on exactly the absent stopwatch (run
+  46808147028: 191 passed, 1 failed - "the point row has a stopwatch"); green
+  `e0b59d7`.
+- **Limits**: Curve and Text are not animatable in the project crate; the Color
+  panel still has no Clear-all; Path rows remain uneditable.
+- **CI**: run 46810643163 - fmt, clippy `-D warnings`, check, **193 tests**,
+  release build and the binary self-test.
+
 ## T61 - curve parameters from the Color panel (CI-verified, run 46804505962)
 
 `ParamKind::Curve` is Lumetri Color's nine curve rows (Luma, Red, Green, Blue,
@@ -2972,6 +2999,7 @@ with a real, user-installed runtime.
 | T59 | Text parameters from the Color panel: a field (`ff-color-text-<param>`) and a `Set` chip write exactly what the field holds through `effects.setParam`, so an empty field clears the value; Text is not animatable, so no time is named; a UI test writes `looks/teal.cube` to `lumetri/input_lut` and restores the empty value with one Ctrl+Z | CI-verified, run 46182640071 |
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
+| T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
