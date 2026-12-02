@@ -602,6 +602,29 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T64 - a slider drag is one undo step in the Color panel (CI-verified, run 46957481721)
+
+The Float row wrote `effects.setParam` on every frame the slider changed and sent
+no history key, so a single drag pushed one undo step per frame and one Ctrl+Z
+rewound only the last frame of the drag instead of the value before the press.
+
+The slider's write now carries `merge`, so every frame of the gesture shares the
+engine's `setParam:<clip>:<effect>:<param>:<mask>` history key and replaces the
+open step. `begin` is set on any change that is not a drag - the press frame,
+which already jumps the slider to the pointer, and each keyboard change - so a
+new gesture starts its own step while the rest of that drag merges. Every other
+row still writes one command per click and needs neither flag.
+
+- **Test**: `ui_tests::dragging_the_color_panel_slider_is_one_undo_step` holds
+  `motion/scale` at 50, drags the track from near its left end to its right end
+  (the value reaches 100), and presses Ctrl+Z once: the pre-drag 50 is back.
+- **History**: red `156232b` failed on exactly that (run 46906239768: 194 passed,
+  1 failed - one undo left the dragged 100); green `4bc0f49`.
+- **Limits**: Path rows remain uneditable; the Color panel still has no Clear-all
+  (the engine has no command there).
+- **CI**: run 46957481721 - fmt, clippy `-D warnings`, check, **195 tests**,
+  release build and the binary self-test.
+
 ## T63 - the Color panel reads the value at the playhead (CI-verified, run 46819978760)
 
 Every parameter row rendered `Param::value`, the static base value, even when
@@ -3025,6 +3048,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T64 | The Color panel's Float slider writes with `merge` and begins a step on every non-drag change, so one drag of the slider is one undo step instead of one per frame; a UI test drags `motion/scale` from 50 to 100 and one Ctrl+Z restores 50 | CI-verified, run 46957481721 |
 | T63 | The Color panel reads the value at the playhead: rows call `Param::value_at(key_time)` when the parameter is animated instead of showing `Param::value`, so a keyed row no longer displays the stale pre-key value that a Set would write onto a new key; the Effects workspace already did this. A UI test keys `motion/scale` at 0 s (100) and 2 s (150), seeks to 1 s and clicks Set without typing, landing the new key on the interpolated 125 rather than 100 | CI-verified, run 46819978760 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
