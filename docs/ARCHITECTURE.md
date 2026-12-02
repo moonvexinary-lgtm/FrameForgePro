@@ -602,6 +602,31 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T63 - the Color panel reads the value at the playhead (CI-verified, run 46819978760)
+
+Every parameter row rendered `Param::value`, the static base value, even when
+the parameter was animated. A keyed row therefore kept showing the value it had
+before the first key while the renderer evaluated the keyframes at the playhead,
+so a Set that wrote what the row showed put the stale value on a new key.
+
+The row now reads `Param::value_at(key_time)` when `is_animated()`, and the
+static value otherwise. `key_time` is the media-time conversion the stopwatch and
+key chips already use, so every row - slider, number, hex, angle, point, wheel,
+choice, curve - agrees with the renderer at the playhead, and the shared draft
+rule reloads when seeking changes the value. The Effects workspace already read
+`value_at(key_time)`; the Color panel was the outlier.
+
+- **Test**: `ui_tests::the_color_panel_shows_the_animated_value_at_the_playhead`
+  keys `motion/scale` at 0 s (100) and 2 s (150), seeks to 1 s, and clicks Set
+  without typing: the field must hold the interpolated 125, so the 1 s key lands
+  on 125 rather than the static 100.
+- **History**: red `887ffea` failed on exactly that value (run 46816540722: 193
+  passed, 1 failed - the 1 s key held 100); green `558fcb1`.
+- **Limits**: Path rows remain uneditable; a curve is still edited as numbers
+  rather than drawn.
+- **CI**: run 46819978760 - fmt, clippy `-D warnings`, check, **194 tests**,
+  release build and the binary self-test.
+
 ## T62 - keyframes on point and wheel rows (CI-verified, run 46810643163)
 
 `motion/position`, `motion/anchor` and Lumetri's wheel offsets are `Vec2`
@@ -3000,6 +3025,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T63 | The Color panel reads the value at the playhead: rows call `Param::value_at(key_time)` when the parameter is animated instead of showing `Param::value`, so a keyed row no longer displays the stale pre-key value that a Set would write onto a new key; the Effects workspace already did this. A UI test keys `motion/scale` at 0 s (100) and 2 s (150), seeks to 1 s and clicks Set without typing, landing the new key on the interpolated 125 rather than 100 | CI-verified, run 46819978760 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
