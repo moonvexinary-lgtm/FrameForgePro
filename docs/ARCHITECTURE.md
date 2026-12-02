@@ -602,6 +602,42 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T60 - wheel offsets from the Color panel (CI-verified, run 46190968765)
+
+`ParamKind::Wheel` is Lumetri Color's shadow, midtone and highlight wheels: a
+`Vec2` offset in -1..1. The row had no arm, so all three said "not editable in
+this workspace yet".
+
+The row now carries an x and a y field (`ff-color-wheel-x-<param>`,
+`ff-color-wheel-y-<param>`) and a `Set` chip (`ff-color-wheel-set-<param>`). Set
+parses both offsets as finite numbers and writes `[x, y]` through
+`effects.setParam` - at the playhead when the parameter is animated - showing
+two decimals. The coordinate parser is shared with the point row
+(`parse_coordinate`), and the drafts use the same `.x`/`.y` keys and reload
+rule.
+
+The green run failed first, and the reason was the harness, not the editor: the
+wheels sit below the fold of Lumetri's long parameter list, and egui clips
+interaction to the visible part of a scroll viewport, so `rect_of` found the
+widget but the click at its centre never reached it. The harness now has
+`interact_rect_of` (the reachable `Response::interact_rect`) and
+`scroll_into_view`, which wheels the list at 6 points a frame - small enough
+that egui applies each step at once - with the pointer held on a control near
+the top. The test scrolls to the row, and again after Ctrl+Z, because the undo
+clears the selection and the panel reopens at the top.
+
+- **Test**: `ui_tests::the_color_panel_sets_a_wheel_offset_through_the_frame_loop`
+  writes 0.5 and -0.25 on `lumetri/wheel_shadows`, checks the document, restores
+  neutral with one Ctrl+Z, and refuses `warm` unchanged.
+- **History**: red `8208e6d` failed on exactly the absent control (run
+  46186669168: 189 passed, 1 failed - "the wheel row has an x field"); green
+  `3d690f0` then failed in the same test (run 46188453441) because the click
+  missed below the fold; the harness fix `369ae91` is the verified run.
+- **Limits**: a wheel offset is edited as two numbers, not as a colour wheel;
+  Curve and Path rows are still uneditable here.
+- **CI**: run 46190968765 - fmt, clippy `-D warnings`, check, **190 tests**,
+  release build and the binary self-test.
+
 ## T59 - text parameters from the Color panel (CI-verified, run 46182640071)
 
 `ParamKind::Text` had no arm either, so Lumetri Color's Input LUT and Look LUT
@@ -2902,6 +2938,7 @@ with a real, user-installed runtime.
 | T57 | Precise Float entry in the Color panel: every Float row carries a number field (`ff-color-number-<param>`) and a `Set` chip showing the definition's decimals, writing a finite number through `effects.setParam` (at the playhead when animated) and refusing anything else with a status naming a number, sharing the colour/angle draft rule; a UI test writes 12.5 to `motion/scale`, undoes it, and refuses a word | CI-verified, run 46170965540 |
 | T58 | Point parameters from the Color panel: a NaN coordinate (the project's `auto`) shows as `auto`, two fields (`ff-color-point-x/y-<param>`) and a `Set` chip write `[x, y]` through `effects.setParam` (at the playhead when animated), and anything that is not two finite numbers is refused with a status naming two numbers; the two fields' drafts are read one at a time because a draft borrow is exclusive; a UI test writes 12, -4 on `motion/position`, undoes it back to the original point bits, and refuses a word | CI-verified, run 46177225387 |
 | T59 | Text parameters from the Color panel: a field (`ff-color-text-<param>`) and a `Set` chip write exactly what the field holds through `effects.setParam`, so an empty field clears the value; Text is not animatable, so no time is named; a UI test writes `looks/teal.cube` to `lumetri/input_lut` and restores the empty value with one Ctrl+Z | CI-verified, run 46182640071 |
+| T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
