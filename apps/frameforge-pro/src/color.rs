@@ -250,6 +250,20 @@ fn format_curve(points: &[[f32; 2]]) -> String {
     points.iter().map(|point| format!("{},{}", point[0], point[1])).collect::<Vec<_>>().join(" ")
 }
 
+/// The key chip's spelling of one key's value: a colour as the engine's hex,
+/// a point or wheel offset as an `x,y` pair (two decimals, like the wheel
+/// fields), and any other scalar to one decimal.
+fn key_chip_text(value: &ParamValue, tick: i64) -> String {
+    let seconds = filmcraft_time::Tick(tick).seconds();
+    match value.as_color() {
+        Some(colour) => format!("×{}@{seconds:.2}s", filmcraft_color::to_hex(colour)),
+        None => match value.as_vec2() {
+            Some(v) => format!("×{:.2},{:.2}@{seconds:.2}s", v.x, v.y),
+            None => format!("×{:.1}@{seconds:.2}s", value.as_f64().unwrap_or_default()),
+        },
+    }
+}
+
 /// The selected effect's parameter rows, written through `effects.setParam`.
 fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::ClipId) {
     let Some(effect_index) = app.color_effect else {
@@ -546,14 +560,21 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                 }
             }
             // Animatable parameters whose value the panel can render carry the
-            // keyframe row: a Float or Angle reads as a number, a Color as hex. The
-            // stopwatch keys the value at the playhead and a chip per key
-            // deletes exactly that key (the engine toggles and restores the
-            // removed value when the track empties). Bool and Choice are not
-            // animatable in the project crate, and the other kinds have no
-            // value editor here yet.
+            // keyframe row: a Float or Angle reads as a number, a Color as hex,
+            // a Point or Wheel as an x,y pair. The stopwatch keys the value at
+            // the playhead and a chip per key deletes exactly that key (the
+            // engine toggles and restores the removed value when the track
+            // empties). Bool, Choice, Curve and Text are not animatable in the
+            // project crate.
             if p.animatable
-                && matches!(&p.kind, filmcraft_project::ParamKind::Float { .. } | filmcraft_project::ParamKind::Color | filmcraft_project::ParamKind::Angle)
+                && matches!(
+                    &p.kind,
+                    filmcraft_project::ParamKind::Float { .. }
+                        | filmcraft_project::ParamKind::Color
+                        | filmcraft_project::ParamKind::Angle
+                        | filmcraft_project::ParamKind::Point
+                        | filmcraft_project::ParamKind::Wheel
+                )
             {
                 ui.horizontal(|ui| {
                     if crate::ui::glyph_button(
@@ -574,12 +595,9 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                             .unwrap_or_default();
                         ui.label(format!("{} key{}: ", keys.len(), if keys.len() == 1 { "" } else { "s" }));
                         for (t, value) in keys {
-                            // A colour key reads as the engine's hex spelling; a
-                            // scalar key keeps its one-decimal number.
-                            let text = match value.as_color() {
-                                Some(colour) => format!("×{}@{:.2}s", filmcraft_color::to_hex(colour), filmcraft_time::Tick(t).seconds()),
-                                None => format!("×{:.1}@{:.2}s", value.as_f64().unwrap_or_default(), filmcraft_time::Tick(t).seconds()),
-                            };
+                            // A colour key reads as hex, a Vec2 key as x,y, and
+                            // a scalar key as its one-decimal number.
+                            let text = key_chip_text(&value, t);
                             if crate::ui::chip_button(ui, &format!("ff-color-key-del-{}-{}", p.id, t), &text, "Delete this keyframe").clicked() {
                                 deletions.push((p.id.to_string(), t));
                             }
@@ -715,5 +733,15 @@ mod tests {
 
         assert!(error.contains("no param `nope`"), "the engine's own message reaches the panel: {error}");
         assert_eq!(value(&app, clip, "motion", "rotation"), 30.0, "a refused reset changes nothing");
+    }
+
+    #[test]
+    fn a_key_chip_spells_each_kind_in_its_own_units() {
+        let at = filmcraft_time::Tick(2 * filmcraft_time::TICKS_PER_SECOND).0;
+        let read = |json: serde_json::Value| -> ParamValue { serde_json::from_value(json).expect("a parameter value") };
+
+        assert_eq!(key_chip_text(&read(json!({"Float": 1.5})), at), "×1.5@2.00s", "a scalar keeps one decimal");
+        assert_eq!(key_chip_text(&read(json!({"Vec2": {"x": 12.0, "y": -4.0}})), at), "×12.00,-4.00@2.00s", "a point or wheel reads as x,y");
+        assert_eq!(key_chip_text(&read(json!({"Color": [1.0, 0.0, 0.0, 1.0]})), at), "×#ff0000@2.00s", "a colour keeps its hex");
     }
 }
