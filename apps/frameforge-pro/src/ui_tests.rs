@@ -2976,3 +2976,61 @@ fn the_color_panel_keys_a_point_and_a_wheel_through_the_frame_loop() {
     h.click(wheel_chip);
     assert!(keys(&h, lumetri, "wheel_shadows").is_empty(), "the chip deleted the wheel key (status {:?})", h.app.status);
 }
+
+#[test]
+fn the_color_panel_shows_the_animated_value_at_the_playhead() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    let motion = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "motion"))
+        .expect("the placed clip carries the intrinsic motion effect");
+    let keys = |h: &Harness| -> Vec<(i64, f64)> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(motion))
+            .and_then(|effect| effect.param("scale"))
+            .map(|param| param.keyframes.iter().map(|key| (key.time.0, key.value.as_f64().unwrap_or_default())).collect())
+            .unwrap_or_default()
+    };
+
+    h.app.color_effect = Some(motion);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.app.playhead = Tick::ZERO;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+
+    // Key the static 100 at 0 s and a 150 at 2 s, so the value between them is
+    // a 125 at 1 s.
+    let stopwatch = egui::Id::new("ff-color-key-scale");
+    h.click(stopwatch);
+    let two = Tick(2 * TICKS_PER_SECOND);
+    h.app.playhead = two;
+    h.frame(Vec::new());
+    h.click(stopwatch);
+    let field = egui::Id::new("ff-color-number-scale");
+    let set = egui::Id::new("ff-color-number-set-scale");
+    h.focus(field);
+    h.retype("150");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(keys(&h), vec![(0, 100.0), (two.0, 150.0)], "the fixture keys 100 at 0 s and 150 at 2 s (status {:?})", h.app.status);
+
+    // At 1 s the row must show the interpolated value, not the static 100 it
+    // started from: Set without typing writes what the field displays.
+    h.app.playhead = Tick(TICKS_PER_SECOND);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(
+        keys(&h),
+        vec![(0, 100.0), (Tick(TICKS_PER_SECOND).0, 125.0), (two.0, 150.0)],
+        "the row showed the interpolated 125 at 1 s, not the static 100 (status {:?})",
+        h.app.status
+    );
+}
