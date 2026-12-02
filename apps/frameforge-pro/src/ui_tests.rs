@@ -3075,3 +3075,56 @@ fn dragging_the_color_panel_slider_is_one_undo_step() {
     h.press(Key::Z, command(false));
     assert_eq!(scale(&h), 50.0, "one Ctrl+Z restores the pre-drag value, not one drag frame (dragged to {dragged})");
 }
+
+#[test]
+fn typing_a_mask_path_edits_the_mask() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("a video effect carries the mask");
+    let added = h
+        .app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "rectangle", "center": [640.0, 360.0], "size": [400.0, 300.0]}))
+        .expect("a rectangle mask is created");
+    let effect = added["effect"].as_u64().expect("the mask names its effect") as usize;
+    let mask = added["mask"].as_u64().expect("the mask names its index") as usize;
+    let path = |h: &mut Harness| -> Vec<(f64, f64)> {
+        h.app
+            .execute("masks.list", serde_json::json!({"clip": clip.0}))
+            .ok()
+            .and_then(|listed| listed["masks"].as_array().cloned())
+            .and_then(|masks| masks.into_iter().find(|m| m["effect"].as_u64() == Some(effect as u64) && m["mask"].as_u64() == Some(mask as u64)))
+            .and_then(|m| m["path"]["vertices"].as_array().cloned())
+            .map(|vertices| vertices.iter().map(|v| (v["p"][0].as_f64().unwrap_or_default(), v["p"][1].as_f64().unwrap_or_default())).collect())
+            .unwrap_or_default()
+    };
+    let rectangle = path(&mut h);
+    assert_eq!(rectangle.len(), 4, "the rectangle mask has four vertices");
+
+    h.app.workspace = crate::app::Workspace::Masking;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let field = egui::Id::new("ff-mask-path");
+    let set = egui::Id::new("ff-mask-path-set");
+    assert!(h.rect_of(field).is_some(), "the mask path has a field");
+
+    h.focus(field);
+    h.retype("100,100 400,100 400,300 100,300");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(path(&mut h), vec![(100.0, 100.0), (400.0, 100.0), (400.0, 300.0), (100.0, 300.0)], "Set wrote the typed mask path (status {:?})", h.app.status);
+
+    h.press(Key::Z, command(false));
+    assert_eq!(path(&mut h), rectangle, "one Ctrl+Z restores the rectangle path");
+
+    // A single point cannot close a mask, so it is refused unchanged and the
+    // status names the spelling.
+    h.focus(field);
+    h.retype("10,20");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(path(&mut h), rectangle, "a one-point path is refused unchanged");
+    assert!(h.app.status.contains("x,y"), "the status names the x,y spelling (status {:?})", h.app.status);
+}
