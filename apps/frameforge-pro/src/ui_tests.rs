@@ -2876,3 +2876,103 @@ fn the_color_panel_sets_a_curve_through_the_frame_loop() {
     h.click(set);
     assert_eq!(curve(&h), Some(Vec::new()), "an empty field cleared the curve (status {:?})", h.app.status);
 }
+
+#[test]
+fn the_color_panel_keys_a_point_and_a_wheel_through_the_frame_loop() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    let motion = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "motion"))
+        .expect("the placed clip carries the intrinsic motion effect");
+    h.app
+        .execute("effects.setParam", serde_json::json!({"clip": clip.0, "effect": "motion", "param": "position", "value": [12.0, -4.0]}))
+        .expect("set the point");
+    let keys = |h: &Harness, effect: usize, param: &str| -> Vec<(i64, (f64, f64))> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(effect))
+            .and_then(|effect| effect.param(param))
+            .map(|param| param.keyframes.iter().filter_map(|key| key.value.as_vec2().map(|v| (key.time.0, (v.x, v.y)))).collect())
+            .unwrap_or_default()
+    };
+
+    h.app.color_effect = Some(motion);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.app.playhead = Tick::ZERO;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+
+    // A point is animatable in the project crate, so its row carries the same
+    // stopwatch and key chips as a Float row.
+    let stopwatch = egui::Id::new("ff-color-key-position");
+    assert!(h.rect_of(stopwatch).is_some(), "the point row has a stopwatch");
+    h.click(stopwatch);
+    assert_eq!(keys(&h, motion, "position"), vec![(0, (12.0, -4.0))], "the stopwatch keyed the point at 0 s (status {:?})", h.app.status);
+    assert_eq!(h.app.status, "Keyframe added");
+
+    let two = Tick(2 * TICKS_PER_SECOND);
+    h.app.playhead = two;
+    h.frame(Vec::new());
+    h.click(stopwatch);
+    assert_eq!(keys(&h, motion, "position").len(), 2, "a second click at 2 s adds a second key (status {:?})", h.app.status);
+
+    // Set writes at the playhead when the parameter is animated, so the pair
+    // typed here lands on the 2 s key and leaves 0 s alone.
+    let fx = egui::Id::new("ff-color-point-x-position");
+    let fy = egui::Id::new("ff-color-point-y-position");
+    let set = egui::Id::new("ff-color-point-set-position");
+    h.focus(fx);
+    h.retype("20");
+    h.context.memory_mut(|memory| memory.surrender_focus(fx));
+    h.frame(Vec::new());
+    h.focus(fy);
+    h.retype("6");
+    h.context.memory_mut(|memory| memory.surrender_focus(fy));
+    h.frame(Vec::new());
+    h.click(set);
+    let keyed = keys(&h, motion, "position");
+    assert_eq!(keyed.len(), 2, "Set changed a key rather than collapsing the track (status {:?})", h.app.status);
+    assert_eq!(keyed[0], (0, (12.0, -4.0)), "the 0 s key kept its point");
+    assert_eq!(keyed[1], (two.0, (20.0, 6.0)), "the 2 s key holds 20, 6");
+
+    // The chip deletes exactly its own key, and one Ctrl+Z brings it back.
+    h.frame(Vec::new());
+    h.click(egui::Id::new("ff-color-key-del-position-0"));
+    assert_eq!(keys(&h, motion, "position").len(), 1, "the key chip deleted the 0 s point key (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(keys(&h, motion, "position").len(), 2, "one Ctrl+Z restores the deleted point key");
+
+    // A wheel offset is a Vec2 too, and animatable, so it keys the same way.
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "lumetri"})).expect("a real colour effect applies to the placed clip");
+    let lumetri = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "lumetri"))
+        .expect("the clip now carries Lumetri Color");
+    h.app
+        .execute("effects.setParam", serde_json::json!({"clip": clip.0, "effect": "lumetri", "param": "wheel_shadows", "value": [0.5, -0.25]}))
+        .expect("set the wheel offset");
+    h.app.color_effect = Some(lumetri);
+    h.app.playhead = Tick::ZERO;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let wheel_key = egui::Id::new("ff-color-key-wheel_shadows");
+    let anchor = egui::Id::new("ff-color-reset-param-basic_on");
+    assert!(h.rect_of(wheel_key).is_some(), "the wheel row has a stopwatch");
+    // The wheels sit below the fold of Lumetri's long list.
+    h.scroll_into_view(wheel_key, anchor);
+    h.click(wheel_key);
+    assert_eq!(keys(&h, lumetri, "wheel_shadows"), vec![(0, (0.5, -0.25))], "the stopwatch keyed the wheel offset (status {:?})", h.app.status);
+
+    let wheel_chip = egui::Id::new("ff-color-key-del-wheel_shadows-0");
+    h.scroll_into_view(wheel_chip, anchor);
+    h.click(wheel_chip);
+    assert!(keys(&h, lumetri, "wheel_shadows").is_empty(), "the chip deleted the wheel key (status {:?})", h.app.status);
+}
