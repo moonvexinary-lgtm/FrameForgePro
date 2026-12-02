@@ -2804,3 +2804,75 @@ fn the_color_panel_sets_a_wheel_offset_through_the_frame_loop() {
     assert_eq!(wheel(&h), Some((0.0, 0.0)), "a malformed offset left the document alone");
     assert!(h.app.status.contains("numbers"), "the status names two numbers: {:?}", h.app.status);
 }
+
+#[test]
+fn the_color_panel_sets_a_curve_through_the_frame_loop() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "lumetri"})).expect("a real colour effect applies to the placed clip");
+    let lumetri = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "lumetri"))
+        .expect("the clip now carries Lumetri Color");
+    let curve = |h: &Harness| -> Option<Vec<(f32, f32)>> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(lumetri))
+            .and_then(|effect| effect.param("curve_luma"))
+            .and_then(|param| match &param.value {
+                filmcraft_project::keyframe::ParamValue::Curve(points) => Some(points.iter().map(|point| (point[0], point[1])).collect()),
+                _ => None,
+            })
+    };
+
+    h.app.color_effect = Some(lumetri);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(curve(&h), Some(vec![(0.0, 0.0), (1.0, 1.0)]), "the fixture luma curve is the identity");
+
+    // A curve is a list of x,y control points; the row names them in one
+    // field as x,y pairs separated by spaces.
+    let field = egui::Id::new("ff-color-curve-curve_luma");
+    let set = egui::Id::new("ff-color-curve-set-curve_luma");
+    assert!(h.rect_of(field).is_some(), "the curve row has a field");
+    assert!(h.rect_of(set).is_some(), "the curve row has a Set button");
+    // The curves are below the fold of Lumetri's long list, so scroll to the
+    // row from the first row's reset chip, as a person would.
+    let anchor = egui::Id::new("ff-color-reset-param-basic_on");
+    h.scroll_into_view(set, anchor);
+    h.focus(field);
+    h.retype("0,0 0.5,0.25 1,1");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(curve(&h), Some(vec![(0.0, 0.0), (0.5, 0.25), (1.0, 1.0)]), "the curve field wrote three points (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(curve(&h), Some(vec![(0.0, 0.0), (1.0, 1.0)]), "one Ctrl+Z restores the identity curve");
+
+    // Points must run from 0 to 1 with increasing x; anything else is refused.
+    h.app.selection = Some(clip);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    h.scroll_into_view(set, anchor);
+    h.focus(field);
+    h.retype("0,0 1,1 0.5,0.25");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(curve(&h), Some(vec![(0.0, 0.0), (1.0, 1.0)]), "a descending curve left the document alone");
+    assert!(h.app.status.contains("curve"), "the status names the curve spelling: {:?}", h.app.status);
+
+    // An empty field clears the curve, which is the project's default state
+    // (the hue curves start there).
+    h.focus(field);
+    h.press(Key::A, command(false));
+    h.press(Key::Backspace, Modifiers::NONE);
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(curve(&h), Some(Vec::new()), "an empty field cleared the curve (status {:?})", h.app.status);
+}
