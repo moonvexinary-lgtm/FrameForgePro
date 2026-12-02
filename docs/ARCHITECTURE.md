@@ -602,6 +602,38 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T61 - curve parameters from the Color panel (CI-verified, run 46804505962)
+
+`ParamKind::Curve` is Lumetri Color's nine curve rows (Luma, Red, Green, Blue,
+Hue vs Sat/Hue/Luma, Luma vs Sat, Sat vs Sat): a list of `[x, y]` control
+points in 0..1. None had an arm.
+
+The row is one field (`ff-color-curve-<param>`) and a `Set` chip
+(`ff-color-curve-set-<param>`). The field spells the points as `x,y` pairs
+separated by spaces - `0,0 0.5,0.25 1,1` - so the whole curve is one line. Set
+parses both coordinates as finite numbers in 0..1 with x rising from point to
+point; an empty field is an empty curve, which is the hue curves' default state
+(the luma curves default to the identity `0,0 1,1`). Anything else leaves the
+document alone with a status naming the spelling, rather than letting the
+engine's `json_to_param` filter malformed points out silently.
+
+The points go to `effects.setParam` as the `[[x, y], ...]` array the engine
+takes. Curve is `animatable: false` in the project crate, so no keyframe time is
+named, and the draft is rewritten to the canonical spelling after a Set.
+
+- **Test**: `ui_tests::the_color_panel_sets_a_curve_through_the_frame_loop`
+  writes three points on `lumetri/curve_luma`, checks the document, restores the
+  identity with one Ctrl+Z, refuses a descending curve with a status naming the
+  curve spelling, and clears the field back to an empty curve. The row is below
+  the list's fold, so the test scrolls to it first (T60's `scroll_into_view`).
+- **History**: red `f58d825` failed on exactly the absent control (run
+  46801669147: 190 passed, 1 failed - "the curve row has a field"); green
+  `a80bd6f`.
+- **Limits**: a curve is edited as numbers, not drawn; Path rows are the last
+  parameter kind still uneditable here.
+- **CI**: run 46804505962 - fmt, clippy `-D warnings`, check, **191 tests**,
+  release build and the binary self-test.
+
 ## T60 - wheel offsets from the Color panel (CI-verified, run 46190968765)
 
 `ParamKind::Wheel` is Lumetri Color's shadow, midtone and highlight wheels: a
@@ -2939,6 +2971,7 @@ with a real, user-installed runtime.
 | T58 | Point parameters from the Color panel: a NaN coordinate (the project's `auto`) shows as `auto`, two fields (`ff-color-point-x/y-<param>`) and a `Set` chip write `[x, y]` through `effects.setParam` (at the playhead when animated), and anything that is not two finite numbers is refused with a status naming two numbers; the two fields' drafts are read one at a time because a draft borrow is exclusive; a UI test writes 12, -4 on `motion/position`, undoes it back to the original point bits, and refuses a word | CI-verified, run 46177225387 |
 | T59 | Text parameters from the Color panel: a field (`ff-color-text-<param>`) and a `Set` chip write exactly what the field holds through `effects.setParam`, so an empty field clears the value; Text is not animatable, so no time is named; a UI test writes `looks/teal.cube` to `lumetri/input_lut` and restores the empty value with one Ctrl+Z | CI-verified, run 46182640071 |
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
+| T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
 | U2 | UI interaction tests: an in-crate harness that runs the real `App::ui_frame` through `egui::Context::run_ui` with real `RawInput` key events, covering undo/redo, Add Edit and markers | CI-verified, run 42340371967 |
 | U3 | Scripted pointer gestures: a stable `ff-timeline-body` id and the draw loop's own `timeline_clip_rect` drive a ruler scrub, clip select/delete, a clip move and both edge trims through real pointer events, asserted on the engine document with undo | CI-verified, runs 42401469221 and 42406648700 |
