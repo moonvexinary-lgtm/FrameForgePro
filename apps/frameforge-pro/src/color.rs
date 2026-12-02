@@ -297,7 +297,11 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
     let mut invalid: Option<String> = None;
     egui::ScrollArea::vertical().show(panel, |ui| {
         for p in &def.params {
-            let current = instance.params.get(p.id).map(|v| v.value.clone()).unwrap_or_else(|| p.default.clone());
+            // The row shows the value at the playhead: an animated parameter is
+            // evaluated there, so a keyed row does not keep displaying the
+            // static value it had before the first key.
+            let current =
+                instance.params.get(p.id).map(|v| if v.is_animated() { v.value_at(key_time) } else { v.value.clone() }).unwrap_or_else(|| p.default.clone());
             let animated = instance.params.get(p.id).is_some_and(|v| v.is_animated());
             ui.horizontal(|ui| {
                 if reset_button(ui, &format!("ff-color-reset-param-{}", p.id), "Reset this parameter to its default").clicked() {
