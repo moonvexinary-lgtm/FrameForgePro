@@ -3034,3 +3034,44 @@ fn the_color_panel_shows_the_animated_value_at_the_playhead() {
         h.app.status
     );
 }
+
+#[test]
+fn dragging_the_color_panel_slider_is_one_undo_step() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    let motion = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "motion"))
+        .expect("the placed clip carries the intrinsic motion effect");
+    h.app.execute("effects.setParam", serde_json::json!({"clip": clip.0, "effect": "motion", "param": "scale", "value": 50.0})).expect("set scale");
+    let scale = |h: &Harness| -> f64 {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(motion))
+            .and_then(|effect| effect.param("scale"))
+            .and_then(|param| param.value.as_f64())
+            .unwrap_or_default()
+    };
+    h.app.color_effect = Some(motion);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(scale(&h), 50.0, "the fixture scale is 50");
+
+    // The slider track follows the row's reset chip and is 120 points wide
+    // (`ui::style`). A drag presses inside the track, moves to its far end and
+    // releases - three frames, each of which egui reports as a change.
+    let reset = h.rect_of(egui::Id::new("ff-color-reset-param-scale")).expect("the reset chip is laid out");
+    let y = reset.center().y;
+    h.drag(Pos2::new(reset.right() + 16.0, y), &[Pos2::new(reset.right() + 6.0 + 112.0, y)]);
+    let dragged = scale(&h);
+    assert!((dragged - 50.0).abs() > 10.0, "the slider drag changed scale: {dragged}");
+
+    // One drag is one change a person would undo once.
+    h.press(Key::Z, command(false));
+    assert_eq!(scale(&h), 50.0, "one Ctrl+Z restores the pre-drag value, not one drag frame (dragged to {dragged})");
+}
