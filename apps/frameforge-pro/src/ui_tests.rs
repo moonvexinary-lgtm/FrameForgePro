@@ -326,6 +326,19 @@ fn v1_id(app: &App) -> filmcraft_project::ClipId {
     app.sequence().expect("the fixture has a sequence").video_tracks[row].items[0].id
 }
 
+/// A mask's points as the engine lists them, so a vertex edit is checked
+/// against the document rather than the panel's text.
+fn mask_points(h: &mut Harness, clip: filmcraft_project::ClipId, effect: usize, mask: usize) -> Vec<(f64, f64)> {
+    h.app
+        .execute("masks.list", serde_json::json!({ "clip": clip.0 }))
+        .ok()
+        .and_then(|listed| listed["masks"].as_array().cloned())
+        .and_then(|masks| masks.into_iter().find(|m| m["effect"].as_u64() == Some(effect as u64) && m["mask"].as_u64() == Some(mask as u64)))
+        .and_then(|m| m["path"]["vertices"].as_array().cloned())
+        .map(|vertices| vertices.iter().map(|v| (v["p"][0].as_f64().unwrap_or_default(), v["p"][1].as_f64().unwrap_or_default())).collect())
+        .unwrap_or_default()
+}
+
 /// Lay the timeline out at a known zoom and return the body rect and the V1
 /// clip's painted rect, both in screen points. `zoom` is set directly and one
 /// frame is rendered, so the rects egui stores belong to that layout; the clip
@@ -3285,4 +3298,51 @@ fn moving_a_mask_by_a_delta_moves_every_vertex() {
     h.click(apply);
     assert_eq!(points(&mut h), rectangle, "a word is refused unchanged");
     assert!(h.app.status.contains("dx,dy"), "the status names the dx,dy spelling (status {:?})", h.app.status);
+}
+
+#[test]
+fn deleting_a_mask_vertex_from_the_inspector_is_one_undo() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("a video effect carries the mask");
+    let added = h
+        .app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "rectangle", "center": [640.0, 360.0], "size": [400.0, 300.0]}))
+        .expect("a rectangle mask is created");
+    let effect = added["effect"].as_u64().expect("the mask names its effect") as usize;
+    let mask = added["mask"].as_u64().expect("the mask names its index") as usize;
+    let rectangle = mask_points(&mut h, clip, effect, mask);
+    assert_eq!(rectangle.len(), 4, "the rectangle mask has four vertices");
+    let mut triangle = rectangle.clone();
+    triangle.remove(1);
+
+    h.app.workspace = crate::app::Workspace::Masking;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let field = egui::Id::new("ff-mask-vertex");
+    let delete = egui::Id::new("ff-mask-vertex-delete");
+    assert!(h.rect_of(field).is_some(), "the mask has a vertex field");
+
+    h.focus(field);
+    h.retype("1");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(delete);
+    assert_eq!(mask_points(&mut h, clip, effect, mask), triangle, "vertex 1 is gone (status {:?})", h.app.status);
+    assert_eq!(h.app.status, "Vertex deleted", "the status names the edit");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "one Ctrl+Z restores the rectangle");
+
+    // A number past the end is refused unchanged: the engine ignores an
+    // out-of-range index, so the panel checks the count first.
+    h.frame(Vec::new());
+    h.focus(field);
+    h.retype("9");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(delete);
+    assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "an out-of-range vertex is refused unchanged");
+    assert!(h.app.status.contains("0 to 3"), "the status names the valid range (status {:?})", h.app.status);
 }
