@@ -294,6 +294,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
     let mut resets: Vec<String> = Vec::new();
     let mut key_toggles: Vec<String> = Vec::new();
     let mut deletions: Vec<(String, i64)> = Vec::new();
+    let mut clears: Vec<String> = Vec::new();
     let mut invalid: Option<String> = None;
     egui::ScrollArea::vertical().show(panel, |ui| {
         for p in &def.params {
@@ -607,6 +608,9 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                             .get(p.id)
                             .map(|param| param.keyframes.iter().map(|key| (key.time.0, key.value.clone())).collect())
                             .unwrap_or_default();
+                        if crate::ui::chip_button(ui, &format!("ff-color-key-clear-{}", p.id), "clear", "Remove all keys of this parameter").clicked() {
+                            clears.push(p.id.to_string());
+                        }
                         ui.label(format!("{} key{}: ", keys.len(), if keys.len() == 1 { "" } else { "s" }));
                         for (t, value) in keys {
                             // A colour key reads as hex, a Vec2 key as x,y, and
@@ -666,6 +670,17 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                     .is_some_and(|param| param.keyframes.binary_search_by_key(&key_time, |key| key.time).is_ok());
                 app.status = if present { "Keyframe added" } else { "Keyframe removed" }.to_string();
             }
+            Err(e) => app.status = e,
+        }
+    }
+    for param in clears {
+        // The engine has no clear-all command, but its stopwatch toggle removes
+        // the track when one exists and holds the value at the playhead - the
+        // result Clear needs. It is only offered on an animated row, so the
+        // toggle can never add a key by accident.
+        let params = serde_json::json!({"clip": clip.0, "effect": effect_index, "param": param});
+        match app.execute("effects.toggleAnimation", params) {
+            Ok(_) => app.status = "Keys cleared".to_string(),
             Err(e) => app.status = e,
         }
     }
