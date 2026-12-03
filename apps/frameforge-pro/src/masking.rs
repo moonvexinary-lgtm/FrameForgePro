@@ -263,13 +263,13 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
                         let canonical = format_mask_points(&points);
                         draft.loaded = canonical.clone();
                         draft.text = canonical;
-                        path_write = Some(serde_json::json!({ "path": points }));
+                        path_write = Some(serde_json::json!({ "path": mask_path_value(&mask["path"], &points) }));
                     }
                     None => path_invalid = true,
                 }
             }
         }
-        panel.label(ui::hint("Path points as x,y pairs in mask pixels, e.g. 100,100 400,100 400,300."));
+        panel.label(ui::hint("Path points as x,y pairs in mask pixels, e.g. 100,100 400,100 400,300. The same number of points keeps a curve."));
         if let Some(path) = path_write {
             set_mask(app, clip, effect, index, path);
         }
@@ -350,6 +350,30 @@ fn parse_mask_path(text: &str) -> Option<Vec<[f64; 2]>> {
         points.push([x, y]);
     }
     (points.len() >= 3).then_some(points)
+}
+
+/// The `masks.set` path for typed points. When the typed count equals the
+/// listed vertex count, each new point keeps its vertex's tangents, so
+/// retyping an ellipse moves it instead of flattening it to a polygon; a
+/// different count builds corners, because no existing vertex carries a curve
+/// for the new point.
+fn mask_path_value(current: &serde_json::Value, points: &[[f64; 2]]) -> serde_json::Value {
+    let vertices = current["vertices"].as_array().filter(|vertices| vertices.len() == points.len());
+    if let Some(vertices) = vertices {
+        let kept: Vec<serde_json::Value> = points
+            .iter()
+            .zip(vertices)
+            .map(|(point, old)| {
+                let [x, y] = *point;
+                serde_json::json!({ "p": [x, y], "in": old["in"], "out": old["out"] })
+            })
+            .collect();
+        return serde_json::json!({
+            "closed": current["closed"].as_bool().unwrap_or(true),
+            "vertices": kept,
+        });
+    }
+    serde_json::json!(points)
 }
 
 fn track_mask(app: &mut App, clip: ClipId, effect: usize, mask: usize, backward: bool) {
