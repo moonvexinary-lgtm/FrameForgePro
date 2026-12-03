@@ -3346,3 +3346,55 @@ fn deleting_a_mask_vertex_from_the_inspector_is_one_undo() {
     assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "an out-of-range vertex is refused unchanged");
     assert!(h.app.status.contains("0 to 3"), "the status names the valid range (status {:?})", h.app.status);
 }
+
+#[test]
+fn adding_a_mask_vertex_from_the_inspector_is_one_undo() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("a video effect carries the mask");
+    let added = h
+        .app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "rectangle", "center": [640.0, 360.0], "size": [400.0, 300.0]}))
+        .expect("a rectangle mask is created");
+    let effect = added["effect"].as_u64().expect("the mask names its effect") as usize;
+    let mask = added["mask"].as_u64().expect("the mask names its index") as usize;
+    let rectangle = mask_points(&mut h, clip, effect, mask);
+    assert_eq!(rectangle.len(), 4, "the rectangle mask has four vertices");
+
+    h.app.workspace = crate::app::Workspace::Masking;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let after = egui::Id::new("ff-mask-vertex");
+    let at = egui::Id::new("ff-mask-vertex-at");
+    let add = egui::Id::new("ff-mask-vertex-add");
+    assert!(h.rect_of(at).is_some(), "the mask has a point field for adding");
+
+    h.focus(after);
+    h.retype("1");
+    h.context.memory_mut(|memory| memory.surrender_focus(after));
+    h.frame(Vec::new());
+    h.focus(at);
+    h.retype("700,360");
+    h.context.memory_mut(|memory| memory.surrender_focus(at));
+    h.frame(Vec::new());
+    h.click(add);
+    let grown = mask_points(&mut h, clip, effect, mask);
+    assert_eq!(grown.len(), 5, "the new vertex joins the path (status {:?})", h.app.status);
+    assert_eq!(grown[2], (700.0, 360.0), "the new point follows vertex 1");
+    assert_eq!(h.app.status, "Vertex added", "the status names the edit");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "one Ctrl+Z restores the rectangle");
+
+    // A word cannot be a point, so it is refused unchanged and the status
+    // names the spelling.
+    h.frame(Vec::new());
+    h.focus(at);
+    h.retype("wide");
+    h.context.memory_mut(|memory| memory.surrender_focus(at));
+    h.frame(Vec::new());
+    h.click(add);
+    assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "a word is refused unchanged");
+    assert!(h.app.status.contains("x,y"), "the status names the x,y spelling (status {:?})", h.app.status);
+}
