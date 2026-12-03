@@ -3181,3 +3181,53 @@ fn retyping_a_mask_path_keeps_the_curve() {
     h.press(Key::Z, command(false));
     assert_eq!(tangents(&mut h), ellipse, "one Ctrl+Z restores the ellipse");
 }
+
+#[test]
+fn the_color_panel_clears_a_parameter_track_in_one_undo() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    let index = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "motion"))
+        .expect("the placed clip carries the intrinsic motion effect");
+    h.app.execute("effects.setParam", serde_json::json!({"clip": clip.0, "effect": "motion", "param": "scale", "value": 150.0})).expect("set scale");
+    let keys = |h: &Harness| -> Vec<(i64, f64)> {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effect("motion"))
+            .and_then(|effect| effect.param("scale"))
+            .map(|param| param.keyframes.iter().map(|key| (key.time.0, key.value.as_f64().unwrap())).collect())
+            .unwrap_or_default()
+    };
+
+    h.app.color_effect = Some(index);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let clear = egui::Id::new("ff-color-key-clear-scale");
+    assert!(h.rect_of(clear).is_none(), "a static row has nothing to clear");
+
+    // Key the row at 0 s and 2 s, so there is a track to clear.
+    h.app.playhead = Tick::ZERO;
+    h.frame(Vec::new());
+    h.click(egui::Id::new("ff-color-key-scale"));
+    h.app.playhead = Tick(2 * TICKS_PER_SECOND);
+    h.frame(Vec::new());
+    h.click(egui::Id::new("ff-color-key-scale"));
+    let two = Tick(2 * TICKS_PER_SECOND).0;
+    assert_eq!(keys(&h), vec![(0, 150.0), (two, 150.0)], "the stopwatch keyed twice (status {:?})", h.app.status);
+
+    h.frame(Vec::new());
+    assert!(h.rect_of(clear).is_some(), "an animated row offers Clear");
+    h.click(clear);
+    assert!(keys(&h).is_empty(), "Clear removed every key (status {:?})", h.app.status);
+    assert_eq!(h.app.status, "Keys cleared");
+    assert_eq!(motion_value(&h.app, clip, "scale"), 150.0, "the cleared track holds the value at the playhead");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(keys(&h), vec![(0, 150.0), (two, 150.0)], "one Ctrl+Z restores the whole track");
+}
