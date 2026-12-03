@@ -602,6 +602,33 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T68 - move a whole mask from Mask Properties (CI-verified, run 47015896439)
+
+The Masking workspace could retype a mask's points but not move the mask as a
+whole. The engine has `masks.translate`: a `delta` in mask pixels shifted onto
+the path at the playhead, tangents included, as one edit.
+
+Mask Properties now has a MOVE row: a field for `dx,dy` (for example `50,-20`)
+and a `Move` chip that parses exactly two finite numbers and sends
+`masks.translate`. A refused spelling leaves the mask unchanged with a status
+naming the dx,dy form, and the field returns to its neutral 0.0,0.0 after a
+successful move.
+
+- **Test**: `ui_tests::moving_a_mask_by_a_delta_moves_every_vertex` creates a
+  rectangle mask, types `50,-20`, checks all four vertices moved by exactly that
+  delta, undoes to the rectangle with one Ctrl+Z, and refuses the word `wide`
+  unchanged with a status naming the dx,dy spelling.
+- **History**: red `87a80fe` failed on exactly that (run 47011252022: 198
+  passed, 1 failed - the mask had no `ff-mask-move` field). The first green sent
+  `masks.set` with a `delta`, which that command ignores; run 47015093124
+  caught it, so the green now sends `masks.translate` (green `33419b1`, the same
+  tree as `edcf247`, run 47015896439).
+- **Limits**: the move applies at the playhead; vertices can be deleted (T69)
+  but not yet added or converted, and dragging a vertex on the canvas still
+  waits for a pointer path.
+- **CI**: run 47015896439 - fmt, clippy `-D warnings`, check, **199 tests**,
+  release build and the binary self-test.
+
 ## T67 - clear a keyed parameter in the Color panel (CI-verified, run 47011006700)
 
 The Color panel could add a key with the stopwatch and delete one key per chip,
@@ -3133,6 +3160,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T68 | Mask Properties can move a mask as a whole: a `dx,dy` field (`ff-mask-move`) and a `Move` chip send the engine's `masks.translate`, keeping every vertex's tangents, with one Ctrl+Z restoring the mask and a non-numeric delta refused with a status naming the spelling; a UI test shifts a rectangle by 50,-20, undoes, and refuses `wide` | CI-verified, run 47015896439 |
 | T67 | The Color panel's keyed rows gain Clear: an animated row shows a `clear` chip (`ff-color-key-clear-<param>`) that sends the engine's stopwatch toggle, which removes the track and holds the value at the playhead, so un-keying no longer requires deleting every chip; a UI test keys `motion/scale` at 0 s and 2 s, clears the track with the value held, and restores both keys with one Ctrl+Z | CI-verified, run 47011006700 |
 | T66 | Retyping a mask path keeps its curve: when the typed point count matches the listed vertex count, the Mask Properties field sends the existing `in`/`out` handles with the new points through `masks.set`, so an ellipse moves instead of flattening to a polygon, and a different count still builds corners; a UI test moves an ellipse's four points with its tangents unchanged and restores it with one Ctrl+Z | CI-verified, run 47004159294 |
 | T65 | Mask paths are editable: the Mask Properties inspector spells a mask's vertices as `x,y` pixel pairs and `Set` writes `[[x, y], ...]` through `masks.set`, needing three finite points and allowing any x order; a UI test moves a rectangle's four vertices, restores them with one Ctrl+Z, and refuses a one-point path unchanged | CI-verified, run 46995762953 |
