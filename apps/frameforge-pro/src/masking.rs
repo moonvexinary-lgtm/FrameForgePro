@@ -276,6 +276,40 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
         if path_invalid {
             app.status = "A mask path needs at least three x,y points, e.g. 100,100 400,100 400,300".to_string();
         }
+        ui::section(&mut panel, "MOVE");
+        // Moving the mask is the engine's `masks.translate`: a delta in mask
+        // pixels shifted onto the path at the playhead, tangents included. The
+        // field keeps the draft rule, but there is no document value to show -
+        // the seed is neutral, and a successful Move puts it back.
+        let mut move_write: Option<[f64; 2]> = None;
+        let mut move_invalid = false;
+        {
+            let width = panel.available_width();
+            let draft = app.color_drafts.row(effect, &format!("mask{index}.move"), "0.0,0.0");
+            panel.add_sized([width, 22.0], egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new("ff-mask-move")));
+            if crate::ui::chip_button(&mut panel, "ff-mask-move-apply", "Move", "Move every vertex by dx,dy pixels").clicked() {
+                match parse_mask_delta(&draft.text) {
+                    Some(delta) => {
+                        draft.loaded = "0.0,0.0".to_string();
+                        draft.text = "0.0,0.0".to_string();
+                        move_write = Some(delta);
+                    }
+                    None => move_invalid = true,
+                }
+            }
+        }
+        panel.label(ui::hint("Move the whole mask by dx,dy pixels, e.g. 50,-20."));
+        if let Some(delta) = move_write {
+            // `masks.translate` is its own engine command: `masks.set` would
+            // silently ignore a `delta` key.
+            match app.execute("masks.translate", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "delta": delta })) {
+                Ok(_) => app.status = "Mask moved".to_string(),
+                Err(e) => app.status = e,
+            }
+        }
+        if move_invalid {
+            app.status = "A move needs two numbers, dx,dy, e.g. 50,-20".to_string();
+        }
         ui::section(&mut panel, "TRACKING");
         panel.label(ui::hint(&format!("{keyframes} path keyframe(s)")));
         panel.horizontal(|ui| {
@@ -350,6 +384,15 @@ fn parse_mask_path(text: &str) -> Option<Vec<[f64; 2]>> {
         points.push([x, y]);
     }
     (points.len() >= 3).then_some(points)
+}
+
+/// A move from the field: exactly two finite numbers, `dx,dy`, in mask pixels.
+/// The whole mask shifts; the engine keeps each vertex's tangents.
+fn parse_mask_delta(text: &str) -> Option<[f64; 2]> {
+    let (x, y) = text.split_once(',')?;
+    let dx: f64 = x.trim().parse().ok()?;
+    let dy: f64 = y.trim().parse().ok()?;
+    (dx.is_finite() && dy.is_finite()).then_some([dx, dy])
 }
 
 /// The `masks.set` path for typed points. When the typed count equals the
