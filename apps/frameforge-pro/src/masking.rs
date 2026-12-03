@@ -310,6 +310,38 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
         if move_invalid {
             app.status = "A move needs two numbers, dx,dy, e.g. 50,-20".to_string();
         }
+        ui::section(&mut panel, "VERTEX");
+        // A vertex edit is the engine's own `masks.removeVertex`, which drops
+        // the vertex at the playhead from the static path and from every path
+        // keyframe. The panel checks the index against the listed count first:
+        // the engine silently ignores an out-of-range index.
+        let mut delete_vertex: Option<usize> = None;
+        let mut vertex_invalid = false;
+        {
+            let width = panel.available_width();
+            let draft = app.color_drafts.row(effect, &format!("mask{index}.vertex"), "0");
+            panel.add_sized([width, 22.0], egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new("ff-mask-vertex")));
+            if crate::ui::chip_button(&mut panel, "ff-mask-vertex-delete", "Delete", "Delete this vertex").clicked() {
+                match draft.text.trim().parse::<usize>() {
+                    Ok(vertex) if vertex < vertices => {
+                        draft.loaded = "0".to_string();
+                        draft.text = "0".to_string();
+                        delete_vertex = Some(vertex);
+                    }
+                    _ => vertex_invalid = true,
+                }
+            }
+        }
+        panel.label(ui::hint("Vertices are numbered from 0; a mask keeps at least three."));
+        if let Some(vertex) = delete_vertex {
+            match app.execute("masks.removeVertex", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "vertex": vertex })) {
+                Ok(_) => app.status = "Vertex deleted".to_string(),
+                Err(e) => app.status = e,
+            }
+        }
+        if vertex_invalid {
+            app.status = if vertices == 0 { "This mask has no path vertices".to_string() } else { format!("A vertex number is 0 to {}", vertices - 1) };
+        }
         ui::section(&mut panel, "TRACKING");
         panel.label(ui::hint(&format!("{keyframes} path keyframe(s)")));
         panel.horizontal(|ui| {
