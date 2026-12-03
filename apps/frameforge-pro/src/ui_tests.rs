@@ -3128,3 +3128,56 @@ fn typing_a_mask_path_edits_the_mask() {
     assert_eq!(path(&mut h), rectangle, "a one-point path is refused unchanged");
     assert!(h.app.status.contains("x,y"), "the status names the x,y spelling (status {:?})", h.app.status);
 }
+
+#[test]
+fn retyping_a_mask_path_keeps_the_curve() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("a video effect carries the mask");
+    let added = h
+        .app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "ellipse", "center": [640.0, 360.0], "size": [400.0, 300.0]}))
+        .expect("an ellipse mask is created");
+    let effect = added["effect"].as_u64().expect("the mask names its effect") as usize;
+    let mask = added["mask"].as_u64().expect("the mask names its index") as usize;
+    let vertices = |h: &mut Harness| -> Vec<serde_json::Value> {
+        h.app
+            .execute("masks.list", serde_json::json!({"clip": clip.0}))
+            .ok()
+            .and_then(|listed| listed["masks"].as_array().cloned())
+            .and_then(|masks| masks.into_iter().find(|m| m["effect"].as_u64() == Some(effect as u64) && m["mask"].as_u64() == Some(mask as u64)))
+            .and_then(|m| m["path"]["vertices"].as_array().cloned())
+            .unwrap_or_default()
+    };
+    let points = |h: &mut Harness| -> Vec<(f64, f64)> {
+        vertices(h).iter().map(|v| (v["p"][0].as_f64().unwrap_or_default(), v["p"][1].as_f64().unwrap_or_default())).collect()
+    };
+    let tangents = |h: &mut Harness| -> Vec<((f64, f64), (f64, f64))> {
+        vertices(h)
+            .iter()
+            .map(|v| {
+                let t = |key: &str| (v[key][0].as_f64().unwrap_or_default(), v[key][1].as_f64().unwrap_or_default());
+                (t("in"), t("out"))
+            })
+            .collect()
+    };
+    let ellipse = tangents(&mut h);
+    assert!(ellipse.iter().any(|(incoming, outgoing)| *incoming != (0.0, 0.0) || *outgoing != (0.0, 0.0)), "the ellipse has curve tangents");
+
+    h.app.workspace = crate::app::Workspace::Masking;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let field = egui::Id::new("ff-mask-path");
+    let set = egui::Id::new("ff-mask-path-set");
+    h.focus(field);
+    h.retype("500,200 800,360 500,520 200,360");
+    h.context.memory_mut(|memory| memory.surrender_focus(field));
+    h.frame(Vec::new());
+    h.click(set);
+    assert_eq!(points(&mut h), vec![(500.0, 200.0), (800.0, 360.0), (500.0, 520.0), (200.0, 360.0)], "Set moved the four vertices (status {:?})", h.app.status);
+    assert_eq!(tangents(&mut h), ellipse, "the same vertex count keeps the ellipse's curve");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(tangents(&mut h), ellipse, "one Ctrl+Z restores the ellipse");
+}
