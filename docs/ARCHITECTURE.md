@@ -602,6 +602,35 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T65 - edit a mask path in the Mask Properties panel (CI-verified, run 46995762953)
+
+A mask's path was set when the mask was created and then only shown as a vertex
+count. The engine accepts a path through `masks.set` - an array of `[x, y]`
+points builds corner vertices - but no row wrote one, so reshaping a mask meant
+deleting and recreating it.
+
+The Mask Properties inspector now has a PATH row: a field spelling the vertices
+as `x,y` pixel pairs separated by spaces (`100,100 400,100 400,300 100,300`) and
+a `Set` chip that sends them to `masks.set`. At least three finite points are
+required; x need not rise, because a mask may trace any outline. A refused
+spelling leaves the path unchanged with a status naming the form. The field
+follows the Color panel's draft rule: it keeps the typed text while the document
+still holds the old path, and reloads after Set or an undo. On an animated mask
+the write lands as a keyframe at the playhead, through the engine's own
+`set_at`.
+
+- **Test**: `ui_tests::typing_a_mask_path_edits_the_mask` creates a rectangle
+  mask, types four points, checks the document's four vertices moved, one
+  Ctrl+Z restores the rectangle, and a one-point path is refused unchanged with
+  a status naming the x,y spelling.
+- **History**: red `079f091` failed on exactly that (run 46992562374: 195
+  passed, 1 failed - no `ff-mask-path` field); green `44b3bc1`.
+- **Limits**: the text spelling carries corner vertices, not Bezier tangents, so
+  retyping an ellipse's path makes it a polygon. The Color panel's Path arm is
+  still a read-only fallback; no effect def carries a Path param.
+- **CI**: run 46995762953 - fmt, clippy `-D warnings`, check, **196 tests**,
+  release build and the binary self-test.
+
 ## T64 - a slider drag is one undo step in the Color panel (CI-verified, run 46957481721)
 
 The Float row wrote `effects.setParam` on every frame the slider changed and sent
@@ -620,8 +649,8 @@ row still writes one command per click and needs neither flag.
   (the value reaches 100), and presses Ctrl+Z once: the pre-drag 50 is back.
 - **History**: red `156232b` failed on exactly that (run 46906239768: 194 passed,
   1 failed - one undo left the dragged 100); green `4bc0f49`.
-- **Limits**: Path rows remain uneditable; the Color panel still has no Clear-all
-  (the engine has no command there).
+- **Limits**: the Color panel still has no Clear-all (the engine has no command
+  there); mask paths are edited in Mask Properties from T65.
 - **CI**: run 46957481721 - fmt, clippy `-D warnings`, check, **195 tests**,
   release build and the binary self-test.
 
@@ -645,8 +674,8 @@ rule reloads when seeking changes the value. The Effects workspace already read
   on 125 rather than the static 100.
 - **History**: red `887ffea` failed on exactly that value (run 46816540722: 193
   passed, 1 failed - the 1 s key held 100); green `558fcb1`.
-- **Limits**: Path rows remain uneditable; a curve is still edited as numbers
-  rather than drawn.
+- **Limits**: a curve is still edited as numbers rather than drawn; mask paths
+  are edited in Mask Properties from T65.
 - **CI**: run 46819978760 - fmt, clippy `-D warnings`, check, **194 tests**,
   release build and the binary self-test.
 
@@ -673,7 +702,7 @@ the old `as_f64()` fallback printed `×0.0` for every Vec2 key.
   46808147028: 191 passed, 1 failed - "the point row has a stopwatch"); green
   `e0b59d7`.
 - **Limits**: Curve and Text are not animatable in the project crate; the Color
-  panel still has no Clear-all; Path rows remain uneditable.
+  panel still has no Clear-all; mask paths are edited in Mask Properties from T65.
 - **CI**: run 46810643163 - fmt, clippy `-D warnings`, check, **193 tests**,
   release build and the binary self-test.
 
@@ -3048,6 +3077,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T65 | Mask paths are editable: the Mask Properties inspector spells a mask's vertices as `x,y` pixel pairs and `Set` writes `[[x, y], ...]` through `masks.set`, needing three finite points and allowing any x order; a UI test moves a rectangle's four vertices, restores them with one Ctrl+Z, and refuses a one-point path unchanged | CI-verified, run 46995762953 |
 | T64 | The Color panel's Float slider writes with `merge` and begins a step on every non-drag change, so one drag of the slider is one undo step instead of one per frame; a UI test drags `motion/scale` from 50 to 100 and one Ctrl+Z restores 50 | CI-verified, run 46957481721 |
 | T63 | The Color panel reads the value at the playhead: rows call `Param::value_at(key_time)` when the parameter is animated instead of showing `Param::value`, so a keyed row no longer displays the stale pre-key value that a Set would write onto a new key; the Effects workspace already did this. A UI test keys `motion/scale` at 0 s (100) and 2 s (150), seeks to 1 s and clicks Set without typing, landing the new key on the interpolated 125 rather than 100 | CI-verified, run 46819978760 |
 | U1 | TSX workspace port: design kit, eight-workspace shell, themed Edit layout, Text & Graphics, Masking and Compositing screens over real engine commands | CI-verified, run 40794727835 |
