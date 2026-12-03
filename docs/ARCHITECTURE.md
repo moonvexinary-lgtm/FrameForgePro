@@ -602,6 +602,34 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T66 - retyping a mask path keeps its curve (CI-verified, run 47004159294)
+
+T65 spelled a mask path as `x,y` points and let `masks.set` build corner
+vertices from them, so retyping an ellipse's four points flattened the ellipse
+into a four-sided polygon. The engine's `masks.set` already accepts full
+vertices - the form
+`{"closed": ..., "vertices": [{"p": [x, y], "in": [dx, dy], "out": [dx, dy]}]}`.
+Each vertex's handles are relative offsets (`p + out`), so they survive the
+point moving.
+
+The field now keeps the listed vertices' tangents whenever the typed point
+count equals the vertex count: each vertex moves to its new point and its
+handles stay attached, so an ellipse can be moved while staying an ellipse. A
+different count still builds corner vertices, because no existing vertex
+carries a curve for a new point; the field's hint says so.
+
+- **Test**: `ui_tests::retyping_a_mask_path_keeps_the_curve` creates an ellipse
+  mask, checks its four smooth vertices carry tangents, types four new points,
+  asserts the points moved while the tangents stayed exactly as they were, and
+  one Ctrl+Z restores the ellipse.
+- **History**: red `2cc00e9` failed on exactly that (run 47000303805: 196
+  passed, 1 failed - Set wrote corner vertices); green `7317cee`.
+- **Limits**: a different point count still writes corners, and the field does
+  not spell the handles - the tangents are carried, not editable. Vertices are
+  edited by typing coordinates, not by dragging them on the monitor.
+- **CI**: run 47004159294 - fmt, clippy `-D warnings`, check, **197 tests**,
+  release build and the binary self-test.
+
 ## T65 - edit a mask path in the Mask Properties panel (CI-verified, run 46995762953)
 
 A mask's path was set when the mask was created and then only shown as a vertex
@@ -625,9 +653,10 @@ the write lands as a keyframe at the playhead, through the engine's own
   a status naming the x,y spelling.
 - **History**: red `079f091` failed on exactly that (run 46992562374: 195
   passed, 1 failed - no `ff-mask-path` field); green `44b3bc1`.
-- **Limits**: the text spelling carries corner vertices, not Bezier tangents, so
-  retyping an ellipse's path makes it a polygon. The Color panel's Path arm is
-  still a read-only fallback; no effect def carries a Path param.
+- **Limits**: the text spelling carries corner vertices here; a matching point
+  count keeps a curve from T66, but the tangents themselves are not spelled. The
+  Color panel's Path arm is still a read-only fallback; no effect def carries a
+  Path param.
 - **CI**: run 46995762953 - fmt, clippy `-D warnings`, check, **196 tests**,
   release build and the binary self-test.
 
@@ -3077,6 +3106,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T66 | Retyping a mask path keeps its curve: when the typed point count matches the listed vertex count, the Mask Properties field sends the existing `in`/`out` handles with the new points through `masks.set`, so an ellipse moves instead of flattening to a polygon, and a different count still builds corners; a UI test moves an ellipse's four points with its tangents unchanged and restores it with one Ctrl+Z | CI-verified, run 47004159294 |
 | T65 | Mask paths are editable: the Mask Properties inspector spells a mask's vertices as `x,y` pixel pairs and `Set` writes `[[x, y], ...]` through `masks.set`, needing three finite points and allowing any x order; a UI test moves a rectangle's four vertices, restores them with one Ctrl+Z, and refuses a one-point path unchanged | CI-verified, run 46995762953 |
 | T64 | The Color panel's Float slider writes with `merge` and begins a step on every non-drag change, so one drag of the slider is one undo step instead of one per frame; a UI test drags `motion/scale` from 50 to 100 and one Ctrl+Z restores 50 | CI-verified, run 46957481721 |
 | T63 | The Color panel reads the value at the playhead: rows call `Param::value_at(key_time)` when the parameter is animated instead of showing `Param::value`, so a keyed row no longer displays the stale pre-key value that a Set would write onto a new key; the Effects workspace already did this. A UI test keys `motion/scale` at 0 s (100) and 2 s (150), seeks to 1 s and clicks Set without typing, landing the new key on the interpolated 125 rather than 100 | CI-verified, run 46819978760 |
