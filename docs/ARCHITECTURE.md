@@ -602,6 +602,32 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T67 - clear a keyed parameter in the Color panel (CI-verified, run 47011006700)
+
+The Color panel could add a key with the stopwatch and delete one key per chip,
+but it had no Clear, so un-keying a parameter meant clicking every chip - even
+though the Effects workspace has offered Clear since T49. The engine has no
+clear-all keyframe command, but its stopwatch (`effects.toggleAnimation`)
+removes the track when one exists and holds the value at the playhead, which is
+exactly what Clear means.
+
+The key row now shows a `clear` chip (`ff-color-key-clear-<param>`) whenever
+the parameter is animated, never on a static row where the same toggle would
+add a key. It sends `effects.toggleAnimation`, reports "Keys cleared", and one
+Ctrl+Z restores the whole track because the clear is a single engine edit.
+
+- **Test**: `ui_tests::the_color_panel_clears_a_parameter_track_in_one_undo`
+  keys `motion/scale` at 0 s and 2 s through the stopwatch, checks a static row
+  offers no Clear, clicks the chip, and asserts every key is gone with the value
+  held at the playhead, then one Ctrl+Z restores both keys.
+- **History**: red `652fb4e` failed on exactly that (run 47008455046: 197
+  passed, 1 failed - an animated row offered no Clear); green `410d25b`.
+- **Limits**: there is still no command that removes keys and preserves the
+  animated value; Clear keeps the playhead's value, the same as the Effects
+  workspace. One key is still deleted with its chip.
+- **CI**: run 47011006700 - fmt, clippy `-D warnings`, check, **198 tests**,
+  release build and the binary self-test.
+
 ## T66 - retyping a mask path keeps its curve (CI-verified, run 47004159294)
 
 T65 spelled a mask path as `x,y` points and let `masks.set` build corner
@@ -678,8 +704,8 @@ row still writes one command per click and needs neither flag.
   (the value reaches 100), and presses Ctrl+Z once: the pre-drag 50 is back.
 - **History**: red `156232b` failed on exactly that (run 46906239768: 194 passed,
   1 failed - one undo left the dragged 100); green `4bc0f49`.
-- **Limits**: the Color panel still has no Clear-all (the engine has no command
-  there); mask paths are edited in Mask Properties from T65.
+- **Limits**: mask paths are edited in Mask Properties from T65; the Color
+  panel gains Clear for keyed rows in T67.
 - **CI**: run 46957481721 - fmt, clippy `-D warnings`, check, **195 tests**,
   release build and the binary self-test.
 
@@ -731,7 +757,8 @@ the old `as_f64()` fallback printed `×0.0` for every Vec2 key.
   46808147028: 191 passed, 1 failed - "the point row has a stopwatch"); green
   `e0b59d7`.
 - **Limits**: Curve and Text are not animatable in the project crate; the Color
-  panel still has no Clear-all; mask paths are edited in Mask Properties from T65.
+  panel gains Clear for keyed rows in T67; mask paths are edited in Mask
+  Properties from T65.
 - **CI**: run 46810643163 - fmt, clippy `-D warnings`, check, **193 tests**,
   release build and the binary self-test.
 
@@ -3106,6 +3133,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T67 | The Color panel's keyed rows gain Clear: an animated row shows a `clear` chip (`ff-color-key-clear-<param>`) that sends the engine's stopwatch toggle, which removes the track and holds the value at the playhead, so un-keying no longer requires deleting every chip; a UI test keys `motion/scale` at 0 s and 2 s, clears the track with the value held, and restores both keys with one Ctrl+Z | CI-verified, run 47011006700 |
 | T66 | Retyping a mask path keeps its curve: when the typed point count matches the listed vertex count, the Mask Properties field sends the existing `in`/`out` handles with the new points through `masks.set`, so an ellipse moves instead of flattening to a polygon, and a different count still builds corners; a UI test moves an ellipse's four points with its tangents unchanged and restores it with one Ctrl+Z | CI-verified, run 47004159294 |
 | T65 | Mask paths are editable: the Mask Properties inspector spells a mask's vertices as `x,y` pixel pairs and `Set` writes `[[x, y], ...]` through `masks.set`, needing three finite points and allowing any x order; a UI test moves a rectangle's four vertices, restores them with one Ctrl+Z, and refuses a one-point path unchanged | CI-verified, run 46995762953 |
 | T64 | The Color panel's Float slider writes with `merge` and begins a step on every non-drag change, so one drag of the slider is one undo step instead of one per frame; a UI test drags `motion/scale` from 50 to 100 and one Ctrl+Z restores 50 | CI-verified, run 46957481721 |
