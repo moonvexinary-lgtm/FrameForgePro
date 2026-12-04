@@ -318,6 +318,7 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
         // ignores an out-of-range index.
         let mut delete_vertex: Option<usize> = None;
         let mut add_vertex: Option<([f64; 2], usize)> = None;
+        let mut convert_vertex: Option<usize> = None;
         let mut vertex_invalid = false;
         let mut add_invalid = false;
         let index_text: String;
@@ -349,7 +350,15 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
                 }
             }
         }
-        panel.label(ui::hint("Vertices are numbered from 0; a mask keeps at least three. Add inserts after the number at x,y."));
+        panel.label(ui::hint(
+            "Vertices are numbered from 0; a mask keeps at least three. Add inserts after the number at x,y. Convert toggles corner and smooth.",
+        ));
+        if crate::ui::chip_button(&mut panel, "ff-mask-vertex-convert", "Convert", "Convert this vertex between corner and smooth").clicked() {
+            match index_text.trim().parse::<usize>() {
+                Ok(vertex) if vertex < vertices => convert_vertex = Some(vertex),
+                _ => vertex_invalid = true,
+            }
+        }
         if let Some(vertex) = delete_vertex {
             match app.execute("masks.removeVertex", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "vertex": vertex })) {
                 Ok(_) => app.status = "Vertex deleted".to_string(),
@@ -359,6 +368,12 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
         if let Some((point, vertex)) = add_vertex {
             match app.execute("masks.addVertex", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "after": vertex, "at": point })) {
                 Ok(_) => app.status = "Vertex added".to_string(),
+                Err(e) => app.status = e,
+            }
+        }
+        if let Some(vertex) = convert_vertex {
+            match app.execute("masks.toggleVertexSmooth", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "vertex": vertex })) {
+                Ok(_) => app.status = "Vertex converted".to_string(),
                 Err(e) => app.status = e,
             }
         }
