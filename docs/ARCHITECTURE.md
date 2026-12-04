@@ -602,6 +602,30 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T70 - add a mask vertex from Mask Properties (CI-verified, run 47242769313)
+
+A mask could be moved and lose a vertex, but its path could not grow: the
+engine's `masks.addVertex` inserts a corner after a numbered vertex at a point,
+in the path at the playhead and in every path keyframe, yet no row sent it.
+
+The VERTEX section now has a second field for the new point (`x,y`, for example
+`700,360`) and an `Add` chip. The vertex number is the insertion point, checked
+against the listed count before sending; exactly two finite numbers are
+required for the point. A successful insert reports "Vertex added", and one
+Ctrl+Z removes it with the rest of the edit.
+
+- **Test**: `ui_tests::adding_a_mask_vertex_from_the_inspector_is_one_undo`
+  inserts a vertex after index 1 of a rectangle at 700,360, checks the fifth
+  point at index 2, undoes to the rectangle with one Ctrl+Z, and refuses the
+  word `wide` unchanged with a status naming the x,y spelling.
+- **History**: red `53c3a73` failed on exactly that (run 47136680903: 200
+  passed, 1 failed - the mask had no point field); green `6ce9b04`.
+- **Limits**: one vertex per click, inserted at the playhead; converting a
+  corner to smooth still waits for a later slice, and dragging a vertex on the
+  canvas still waits for a pointer path.
+- **CI**: run 47242769313 - fmt, clippy `-D warnings`, check, **201 tests**,
+  release build and the binary self-test.
+
 ## T69 - delete a mask vertex from Mask Properties (CI-verified, run 47024160416)
 
 The Masking workspace could retype a mask's points and move the whole mask, but
@@ -3185,6 +3209,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T70 | Mask Properties can insert a vertex: the VERTEX row's number is the insertion point and a second field (`ff-mask-vertex-at`) takes the new `x,y`, with an `Add` chip sending `masks.addVertex`, which inserts a corner there in the static path and every path keyframe; the panel checks the index and the two finite numbers before sending, and one Ctrl+Z removes it; a UI test inserts at 700,360 after vertex 1 of a rectangle, undoes, and refuses `wide` | CI-verified, run 47242769313 |
 | T69 | Mask Properties can delete a single vertex: a vertex number (`ff-mask-vertex`, from 0) and a `Delete` chip send the engine's `masks.removeVertex`, which drops the point from the static path and every path keyframe; the panel rejects an out-of-range number before the engine can ignore it and names the valid range, and one Ctrl+Z restores the path; a UI test deletes a rectangle's second vertex, undoes, and refuses `9` | CI-verified, run 47024160416 |
 | T68 | Mask Properties can move a mask as a whole: a `dx,dy` field (`ff-mask-move`) and a `Move` chip send the engine's `masks.translate`, keeping every vertex's tangents, with one Ctrl+Z restoring the mask and a non-numeric delta refused with a status naming the spelling; a UI test shifts a rectangle by 50,-20, undoes, and refuses `wide` | CI-verified, run 47015896439 |
 | T67 | The Color panel's keyed rows gain Clear: an animated row shows a `clear` chip (`ff-color-key-clear-<param>`) that sends the engine's stopwatch toggle, which removes the track and holds the value at the playhead, so un-keying no longer requires deleting every chip; a UI test keys `motion/scale` at 0 s and 2 s, clears the track with the value held, and restores both keys with one Ctrl+Z | CI-verified, run 47011006700 |
