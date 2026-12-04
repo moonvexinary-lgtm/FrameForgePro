@@ -288,7 +288,7 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
             let draft = app.color_drafts.row(effect, &format!("mask{index}.move"), "0.0,0.0");
             panel.add_sized([width, 22.0], egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new("ff-mask-move")));
             if crate::ui::chip_button(&mut panel, "ff-mask-move-apply", "Move", "Move every vertex by dx,dy pixels").clicked() {
-                match parse_mask_delta(&draft.text) {
+                match parse_pair(&draft.text) {
                     Some(delta) => {
                         draft.loaded = "0.0,0.0".to_string();
                         draft.text = "0.0,0.0".to_string();
@@ -311,18 +311,23 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
             app.status = "A move needs two numbers, dx,dy, e.g. 50,-20".to_string();
         }
         ui::section(&mut panel, "VERTEX");
-        // A vertex edit is the engine's own `masks.removeVertex`, which drops
-        // the vertex at the playhead from the static path and from every path
-        // keyframe. The panel checks the index against the listed count first:
-        // the engine silently ignores an out-of-range index.
+        // Vertex edits are the engine's own commands: `masks.removeVertex`
+        // drops a point, `masks.addVertex` inserts one after a numbered point.
+        // Both edit the path at the playhead and every path keyframe. The panel
+        // checks the index against the listed count first: the engine silently
+        // ignores an out-of-range index.
         let mut delete_vertex: Option<usize> = None;
+        let mut add_vertex: Option<([f64; 2], usize)> = None;
         let mut vertex_invalid = false;
+        let mut add_invalid = false;
+        let index_text: String;
         {
             let width = panel.available_width();
             let draft = app.color_drafts.row(effect, &format!("mask{index}.vertex"), "0");
             panel.add_sized([width, 22.0], egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new("ff-mask-vertex")));
+            index_text = draft.text.clone();
             if crate::ui::chip_button(&mut panel, "ff-mask-vertex-delete", "Delete", "Delete this vertex").clicked() {
-                match draft.text.trim().parse::<usize>() {
+                match index_text.trim().parse::<usize>() {
                     Ok(vertex) if vertex < vertices => {
                         draft.loaded = "0".to_string();
                         draft.text = "0".to_string();
@@ -332,15 +337,36 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
                 }
             }
         }
-        panel.label(ui::hint("Vertices are numbered from 0; a mask keeps at least three."));
+        {
+            let width = panel.available_width();
+            let draft = app.color_drafts.row(effect, &format!("mask{index}.vertex_at"), "0,0");
+            panel.add_sized([width, 22.0], egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new("ff-mask-vertex-at")));
+            if crate::ui::chip_button(&mut panel, "ff-mask-vertex-add", "Add", "Insert a vertex after this index at x,y").clicked() {
+                match (parse_pair(&draft.text), index_text.trim().parse::<usize>()) {
+                    (Some(point), Ok(vertex)) if vertex < vertices => add_vertex = Some((point, vertex)),
+                    (None, _) => add_invalid = true,
+                    _ => vertex_invalid = true,
+                }
+            }
+        }
+        panel.label(ui::hint("Vertices are numbered from 0; a mask keeps at least three. Add inserts after the number at x,y."));
         if let Some(vertex) = delete_vertex {
             match app.execute("masks.removeVertex", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "vertex": vertex })) {
                 Ok(_) => app.status = "Vertex deleted".to_string(),
                 Err(e) => app.status = e,
             }
         }
+        if let Some((point, vertex)) = add_vertex {
+            match app.execute("masks.addVertex", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "after": vertex, "at": point })) {
+                Ok(_) => app.status = "Vertex added".to_string(),
+                Err(e) => app.status = e,
+            }
+        }
         if vertex_invalid {
             app.status = if vertices == 0 { "This mask has no path vertices".to_string() } else { format!("A vertex number is 0 to {}", vertices - 1) };
+        }
+        if add_invalid {
+            app.status = "An added vertex needs x,y, e.g. 700,360".to_string();
         }
         ui::section(&mut panel, "TRACKING");
         panel.label(ui::hint(&format!("{keyframes} path keyframe(s)")));
@@ -418,9 +444,9 @@ fn parse_mask_path(text: &str) -> Option<Vec<[f64; 2]>> {
     (points.len() >= 3).then_some(points)
 }
 
-/// A move from the field: exactly two finite numbers, `dx,dy`, in mask pixels.
-/// The whole mask shifts; the engine keeps each vertex's tangents.
-fn parse_mask_delta(text: &str) -> Option<[f64; 2]> {
+/// Two finite numbers from a field: `dx,dy` for a move or `x,y` for an added
+/// vertex, in mask pixels. The move keeps each vertex's tangents.
+fn parse_pair(text: &str) -> Option<[f64; 2]> {
     let (x, y) = text.split_once(',')?;
     let dx: f64 = x.trim().parse().ok()?;
     let dy: f64 = y.trim().parse().ok()?;
