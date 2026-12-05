@@ -3593,3 +3593,74 @@ fn rounding_a_mask_corner_fillets_the_rectangle_and_undoes() {
     assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "a zero radius is refused unchanged");
     assert!(h.app.status.contains("above zero"), "the status names the radius rule (status {:?})", h.app.status);
 }
+
+#[test]
+fn picking_a_key_colour_from_the_monitor_sets_the_parameter_and_undoes() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "ultra_key"})).expect("Ultra Key is applied");
+    let effect = h
+        .app
+        .sequence()
+        .and_then(|sequence| sequence.find_item(clip))
+        .and_then(|(_, item)| item.effects.iter().position(|effect| effect.effect == "ultra_key"))
+        .expect("the clip carries Ultra Key");
+    h.app.color_effect = Some(effect);
+    h.app.workspace = crate::app::Workspace::Color;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+
+    // The key colour as the document holds it, spelled the way the row shows it.
+    let key_colour = |h: &Harness| -> String {
+        h.app
+            .sequence()
+            .and_then(|sequence| sequence.find_item(clip))
+            .and_then(|(_, item)| item.effects.get(effect))
+            .and_then(|effect| effect.param("key_color"))
+            .and_then(|param| param.value.as_color())
+            .map(filmcraft_color::to_hex)
+            .unwrap_or_default()
+    };
+    let before = key_colour(&h);
+    assert_eq!(before, "#00cc33", "Ultra Key starts on its default green");
+
+    let pick = egui::Id::new("ff-color-pick-key_color");
+    assert!(h.rect_of(pick).is_some(), "the key colour row has a pick chip");
+    h.click(pick);
+    assert!(h.app.status.contains("picture"), "the status asks for a picture click (status {:?})", h.app.status);
+
+    // The armed overlay appears on the next frame, over the letterboxed picture.
+    h.frame(Vec::new());
+    let target = egui::Id::new("ff-color-pick-monitor");
+    let rect = h.rect_of(target).expect("the armed picture is clickable");
+
+    // The expected colour is the pixel under the click, taken from an
+    // independent render of the same frame with the monitor's options.
+    let seq = h.app.sequence_id().expect("a sequence");
+    let playhead = h.app.playhead;
+    let rendered = h
+        .app
+        .with_sources(|project, sources| {
+            filmcraft_render::render_sequence(project, seq, playhead, filmcraft_render::RenderOptions { captions: true, ..Default::default() }, sources)
+        })
+        .expect("the frame renders");
+    let image = crate::pixels::to_color_image(&rendered);
+    let [width, height] = image.size;
+    let centre = rect.center();
+    let fx = ((centre.x - rect.min.x) / rect.width()).clamp(0.0, 0.999_999);
+    let fy = ((centre.y - rect.min.y) / rect.height()).clamp(0.0, 0.999_999);
+    let pixel = image.pixels[(fy * height as f32) as usize * width + (fx * width as f32) as usize];
+    let [r, g, b, a] = pixel.to_srgba_unmultiplied();
+    let expected = filmcraft_color::to_hex([r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a as f32 / 255.0]);
+    assert_ne!(expected, before, "the clicked pixel differs from the default green");
+
+    h.click(target);
+    assert_eq!(key_colour(&h), expected, "the pick writes the pixel under the pointer (status {:?})", h.app.status);
+    assert!(h.app.status.contains("Picked"), "the status names the picked colour (status {:?})", h.app.status);
+    h.frame(Vec::new());
+    assert!(h.rect_of(target).is_none(), "one click disarms the eyedropper");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(key_colour(&h), before, "one Ctrl+Z restores the default key colour");
+}
