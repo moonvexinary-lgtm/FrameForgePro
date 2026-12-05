@@ -24,7 +24,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
 
     let clip = app.selection.filter(|clip| on_video_track(app, *clip)).or_else(|| first_video_clip(app));
     mask_tools(app, ui, left, clip);
-    crate::edit::monitor_panel(app, ui, centre);
+    if let Some(picture) = crate::edit::monitor_panel(app, ui, centre) {
+        canvas_vertices(app, ui, picture, clip);
+    }
     mask_inspector(app, ui, right, clip);
 }
 
@@ -184,6 +186,74 @@ fn list_masks(app: &mut App, clip: ClipId) -> Vec<serde_json::Value> {
         .into_iter()
         .filter(|mask| mask["clip"].as_u64() == Some(clip.0))
         .collect()
+}
+
+/// The selected mask's outline and vertex handles over the program picture. A
+/// handle drag sends the engine's `masks.moveVertex` with an absolute `to`
+/// point, so it follows the pointer exactly. Each gesture gets its own merge
+/// key: every frame of one drag folds into a single undo step, and the next
+/// drag is a new step rather than joining the last one.
+fn canvas_vertices(app: &mut App, ui: &mut egui::Ui, picture: egui::Rect, clip: Option<ClipId>) {
+    let Some(clip) = clip else { return };
+    let Some((width, height)) = app.sequence().map(|seq| (seq.settings.width.max(1), seq.settings.height.max(1))) else { return };
+    let masks = list_masks(app, clip);
+    let Some(mask) = masks.iter().find(|mask| mask["selected"].as_bool().unwrap_or(false)).or_else(|| masks.first()) else {
+        return;
+    };
+    let effect = mask["effect"].as_u64().unwrap_or(0) as usize;
+    let index = mask["mask"].as_u64().unwrap_or(0) as usize;
+    let points: Vec<[f64; 2]> = mask["path"]["vertices"]
+        .as_array()
+        .map(|vertices| vertices.iter().filter_map(|v| Some([v["p"][0].as_f64()?, v["p"][1].as_f64()?])).collect())
+        .unwrap_or_default();
+    if points.len() < 3 {
+        return;
+    }
+    // The monitor letterboxes the picture with this same fit, so mask pixels
+    // and screen points share one uniform scale.
+    let picture = ui::fit_rect(picture, (width, height));
+    let scale = picture.width() / width as f32;
+    if scale <= 0.0 {
+        return;
+    }
+    let screen = |point: [f64; 2]| egui::pos2(picture.min.x + point[0] as f32 * scale, picture.min.y + point[1] as f32 * scale);
+    let outline: Vec<egui::Pos2> = points.iter().map(|point| screen(*point)).collect();
+    let painter = ui.painter();
+    for pair in outline.windows(2) {
+        painter.line_segment([pair[0], pair[1]], egui::Stroke::new(1.0, ui::ACCENT));
+    }
+    painter.line_segment([outline[outline.len() - 1], outline[0]], egui::Stroke::new(1.0, ui::ACCENT));
+
+    let mut moved = None;
+    for (vertex, centre) in outline.iter().enumerate() {
+        let hit = egui::Rect::from_center_size(*centre, egui::vec2(18.0, 18.0));
+        let response = ui.interact(hit, egui::Id::new(format!("ff-mask-handle-{vertex}")), egui::Sense::drag());
+        let hot = response.hovered() || response.dragged();
+        let radius = if hot { 6.0 } else { 4.5 };
+        ui.painter().circle_filled(*centre, radius, if hot { ui::ACCENT_HI } else { ui::ACCENT });
+        ui.painter().circle_stroke(*centre, radius, egui::Stroke::new(1.0, egui::Color32::WHITE));
+        if response.drag_started() {
+            ui.ctx().data_mut(|data| {
+                let serial = data.get_temp::<u64>(egui::Id::new("ff-mask-drag-serial")).unwrap_or(0) + 1;
+                data.insert_temp(egui::Id::new("ff-mask-drag-serial"), serial);
+                data.insert_temp(egui::Id::new("ff-mask-drag-key"), format!("mask-vertex-{serial}"));
+            });
+        }
+        let pointer = response.interact_pointer_pos().filter(|_| response.dragged());
+        if let Some(pointer) = pointer {
+            let x = ((pointer.x - picture.min.x) / scale) as f64;
+            let y = ((pointer.y - picture.min.y) / scale) as f64;
+            moved = Some((vertex, [x, y]));
+        }
+    }
+    if let Some((vertex, to)) = moved {
+        let key = ui.ctx().data(|data| data.get_temp::<String>(egui::Id::new("ff-mask-drag-key"))).unwrap_or_else(|| "mask-vertex".to_string());
+        let params = serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "vertex": vertex, "to": to, "merge": key });
+        match app.execute("masks.moveVertex", params) {
+            Ok(_) => app.status = "Vertex moved".to_string(),
+            Err(e) => app.status = e,
+        }
+    }
 }
 
 fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Option<ClipId>) {

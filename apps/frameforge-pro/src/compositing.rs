@@ -18,7 +18,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let centre = egui::Rect::from_min_max(egui::pos2(left.max.x, body.min.y), egui::pos2(right.min.x, body.max.y));
 
     media_browser(app, ui, left, item);
-    crate::edit::monitor_panel(app, ui, centre);
+    let _ = crate::edit::monitor_panel(app, ui, centre);
     layer_panel(app, ui, right, item);
 }
 

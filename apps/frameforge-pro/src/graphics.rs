@@ -24,7 +24,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let centre = egui::Rect::from_min_max(egui::pos2(left.max.x, body.min.y), egui::pos2(right.min.x, body.max.y));
 
     graphic_list(app, ui, left);
-    crate::edit::monitor_panel(app, ui, centre);
+    let _ = crate::edit::monitor_panel(app, ui, centre);
     graphic_inspector(app, ui, right, clip);
 }
 

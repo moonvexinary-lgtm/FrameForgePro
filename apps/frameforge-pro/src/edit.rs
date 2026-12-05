@@ -1279,7 +1279,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     project_panel(app, ui, browser);
     crate::app::gutter_v_id(ui, "edit-left-gutter", left.max.x, body.min.y, body.max.y, &mut app.project_w);
 
-    monitor_panel(app, ui, program);
+    let _ = monitor_panel(app, ui, program);
     crate::app::gutter_h_id(ui, "edit-timeline-gutter", program.max.y, centre.min.x, centre.max.x, &mut app.timeline_h);
     timeline_panel(app, ui, timeline);
 
@@ -3912,7 +3912,9 @@ fn monitor_render_options() -> filmcraft_render::RenderOptions {
 
 /// The program monitor, shared by the Edit, Color and new workspaces. The
 /// picture is the engine's rendered sequence frame; the transport is real.
-pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+/// Returns the layout rect the picture is painted into, so a workspace can
+/// draw its own overlay (the Masking handles) letterboxed in the same place.
+pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) -> Option<egui::Rect> {
     ui.painter().rect_filled(rect, 0.0, ui::BG_PANEL);
     ui.painter().line_segment([rect.left_top(), rect.right_top()], egui::Stroke::new(1.0, ui::LINE_DARK));
     let Some(seq_id) = app.sequence_id() else {
@@ -3925,7 +3927,7 @@ pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
             "A new project creates a sequence. Import media in the project browser and double-click it to place a clip.",
             "Back to Editing",
         );
-        return;
+        return None;
     };
     let seq_name = app.sequence_name().unwrap_or_default().to_string();
     let rate = app.sequence().map(|s| s.settings.frame_rate).unwrap_or(SEQUENCE_RATE);
@@ -4003,6 +4005,7 @@ pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
     if area.add(egui::Slider::new(&mut seek, 0.0..=seq_end.0.max(1) as f64).show_value(false)).changed() {
         app.playhead = Tick(seek.round() as i64);
     }
+    Some(pic_rect)
 }
 
 /// The right-hand inspector: the selected clip's controls and the sequence

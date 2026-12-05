@@ -84,7 +84,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let stack_w = app.color_stack_w.clamp(280.0, body.width() - 320.0);
     let stack = egui::Rect::from_min_max(egui::pos2(body.min.x + stack_w, body.min.y), body.max);
     let monitor = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + stack_w, body.max.y));
-    edit::monitor_panel(app, ui, monitor);
+    let _ = edit::monitor_panel(app, ui, monitor);
     let mut stack_w_value = app.color_stack_w;
     crate::app::gutter_v(ui, body.min.x + stack_w, body.min.y, body.max.y, &mut stack_w_value);
     app.color_stack_w = stack_w_value;
