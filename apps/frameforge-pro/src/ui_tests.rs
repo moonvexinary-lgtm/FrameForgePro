@@ -3658,7 +3658,13 @@ fn picking_a_key_colour_from_the_monitor_sets_the_parameter_and_undoes() {
     h.click(target);
     assert_eq!(key_colour(&h), expected, "the pick writes the pixel under the pointer (status {:?})", h.app.status);
     assert!(h.app.status.contains("Picked"), "the status names the picked colour (status {:?})", h.app.status);
-    h.frame(Vec::new());
+
+    // A disarmed eyedropper writes nothing: clicking the same point again
+    // leaves the picked colour alone even though the picture re-rendered with
+    // the new key. (egui's `read_response` also still reports the previous
+    // frame's widget, so the overlay is checked after this click's frames.)
+    h.click_at(rect.center());
+    assert_eq!(key_colour(&h), expected, "a disarmed eyedropper writes nothing");
     assert!(h.rect_of(target).is_none(), "one click disarms the eyedropper");
 
     h.press(Key::Z, command(false));
