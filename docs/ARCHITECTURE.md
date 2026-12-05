@@ -602,6 +602,30 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T73 - drag mask tangent handles on the program monitor (CI-verified, run 47540871512)
+
+A smooth vertex's curve was fixed by Convert's derived tangents: the monitor
+drew only the outline and one dot per vertex, so `masks.moveVertex`'s `in` and
+`out` handles had no pointer path.
+
+Every nonzero tangent now gets a smaller dot at its tip, joined to its vertex
+by a thin line. Dragging one sends `masks.moveVertex` with `handle` `in` or
+`out` and the pointer's absolute mask point; the engine mirrors the opposite
+tangent, so the curve stays smooth. The shared dot helper gives each gesture
+its own merge key, so a tangent drag is one undo step like a vertex drag.
+
+- **Test**: `ui_tests::dragging_a_mask_tangent_handle_moves_the_curve_and_undoes`
+  makes vertex 0 of a rectangle smooth, drags its in-tangent 24 pixels up,
+  checks the point holds, the in tangent follows, the out tangent mirrors it,
+  the other vertices keep their handles with the status "Tangent moved", and
+  one Ctrl+Z restores the converted vertex.
+- **History**: red `a516a03` failed on exactly that (run 47482482820: 203
+  passed, 1 failed - a smooth vertex drew no tangent); green `ef5a94f`.
+- **Limits**: `breakHandles` is not exposed, so the opposite tangent always
+  mirrors, and a tangent drag does not snap to angle increments.
+- **CI**: run 47540871512 - fmt, clippy `-D warnings`, check, **204 tests**,
+  release build and the binary self-test.
+
 ## T72 - drag a mask vertex on the program monitor (CI-verified, run 47476233835)
 
 The Masking monitor showed the rendered frame but drew no mask, so a vertex
@@ -3258,6 +3282,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T73 | A smooth vertex's in/out tangents draw as smaller dots joined to the vertex; dragging one sends `masks.moveVertex` with `handle` `in` or `out` and the pointer's absolute mask point, the engine mirrors the opposite tangent, and one gesture is one undo step; a UI test drags a rectangle vertex's in tangent, checks the point holds and the out tangent mirrors, and undoes | CI-verified, run 47540871512 |
 | T72 | The Masking monitor outlines the selected mask and draws a handle per vertex; dragging one sends `masks.moveVertex` with the pointer's absolute mask point, and a per-gesture merge key makes each drag one undo step; a UI test drags a rectangle's vertex 0 twice without undo and steps back through both positions | CI-verified, run 47476233835 |
 | T71 | Mask Properties can convert a vertex: a `Convert` chip sends the numbered vertex to `masks.toggleVertexSmooth`, which turns a corner into a smooth vertex with neighbour-aligned handles and back, in the static path and every path keyframe; the panel checks the index, each click is one undo step, and a UI test toggles vertex 0 of a rectangle twice, undoes each, and refuses `9` | CI-verified, run 47270212673 |
 | T70 | Mask Properties can insert a vertex: the VERTEX row's number is the insertion point and a second field (`ff-mask-vertex-at`) takes the new `x,y`, with an `Add` chip sending `masks.addVertex`, which inserts a corner there in the static path and every path keyframe; the panel checks the index and the two finite numbers before sending, and one Ctrl+Z removes it; a UI test inserts at 700,360 after vertex 1 of a rectangle, undoes, and refuses `wide` | CI-verified, run 47242769313 |
