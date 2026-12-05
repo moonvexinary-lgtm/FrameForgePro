@@ -477,6 +477,37 @@ fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Opti
         if add_invalid {
             app.status = "An added vertex needs x,y, e.g. 700,360".to_string();
         }
+        ui::section(&mut panel, "CORNERS");
+        // Rounding is the engine's `masks.roundCorners`: a fillet of `radius`
+        // pixels at every sharp corner between straight edges, in the static
+        // path and every path keyframe. Zero or a word is refused here before
+        // the engine sees it.
+        let mut round_radius: Option<f64> = None;
+        let mut round_invalid = false;
+        {
+            let width = panel.available_width();
+            let draft = app.color_drafts.row(effect, &format!("mask{index}.corner"), "24");
+            panel.add_sized([width, 22.0], egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new("ff-mask-corner-radius")));
+            if crate::ui::chip_button(&mut panel, "ff-mask-round", "Round", "Round every sharp corner by this radius").clicked() {
+                match draft.text.trim().parse::<f64>() {
+                    Ok(radius) if radius.is_finite() && radius > 0.0 => round_radius = Some(radius),
+                    _ => round_invalid = true,
+                }
+            }
+        }
+        panel.label(ui::hint("A corner radius is pixels above zero; Round fillets every sharp corner between straight edges."));
+        if let Some(radius) = round_radius {
+            match app.execute("masks.roundCorners", serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "radius": radius })) {
+                Ok(value) => {
+                    let corners = value["corners"].as_u64().unwrap_or(0);
+                    app.status = format!("{corners} corners rounded");
+                }
+                Err(e) => app.status = e,
+            }
+        }
+        if round_invalid {
+            app.status = "A corner radius needs a number of pixels above zero".to_string();
+        }
         ui::section(&mut panel, "TRACKING");
         panel.label(ui::hint(&format!("{keyframes} path keyframe(s)")));
         panel.horizontal(|ui| {
