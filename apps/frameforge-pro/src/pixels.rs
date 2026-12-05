@@ -20,3 +20,15 @@ pub fn to_color_image(img: &filmcraft_render::Image) -> egui::ColorImage {
     }
     egui::ColorImage::from_rgba_premultiplied([img.w, img.h], &rgba)
 }
+
+/// The frame's alpha as an opaque greyscale picture: white where the frame is
+/// opaque, black where it is cut out. This is the monitor's matte preview.
+pub fn alpha_image(img: &filmcraft_render::Image) -> egui::ColorImage {
+    let mut rgba = Vec::with_capacity(img.px.len());
+    for px in img.px.chunks(4) {
+        let a = if px[3].is_finite() { px[3].clamp(0.0, 1.0) } else { 0.0 };
+        let grey = (a * 255.0 + 0.5) as u8;
+        rgba.extend_from_slice(&[grey, grey, grey, 255]);
+    }
+    egui::ColorImage::from_rgba_unmultiplied([img.w, img.h], &rgba)
+}

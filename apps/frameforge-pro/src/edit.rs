@@ -3937,25 +3937,30 @@ pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) -> Opti
     // Render only when the shown frame, the document revision, the sequence or
     // the preview options changed — through the same compositor export uses.
     let options = monitor_render_options();
-    let needs = app.monitor.as_ref().is_none_or(|m| m.frame != frame || m.revision != app.revision || m.seq != seq_id || m.captions != options.captions);
+    let needs = app
+        .monitor
+        .as_ref()
+        .is_none_or(|m| m.frame != frame || m.revision != app.revision || m.seq != seq_id || m.captions != options.captions || m.alpha != app.show_alpha);
     if needs {
         let playhead = app.playhead;
         let rendered = app
             .with_sources(|project, sources| filmcraft_render::render_sequence(project, seq_id, playhead, options, sources))
             .unwrap_or_else(|| filmcraft_render::Image::new(SEQUENCE_W as usize, SEQUENCE_H as usize));
         let size = (rendered.w as u32, rendered.h as u32);
-        let image = pixels::to_color_image(&rendered);
+        // The matte preview shows the frame's coverage instead of its colour.
+        let image = if app.show_alpha { pixels::alpha_image(&rendered) } else { pixels::to_color_image(&rendered) };
         if let Some(m) = app.monitor.as_mut().filter(|m| m.seq == seq_id) {
             m.texture.set(image.clone(), egui::TextureOptions::default());
             m.image = image;
         } else {
             let texture = ui.ctx().load_texture("program-monitor", image.clone(), egui::TextureOptions::default());
-            app.monitor = Some(Monitor { texture, image, frame, revision: app.revision, seq: seq_id, size, captions: options.captions });
+            app.monitor = Some(Monitor { texture, image, frame, revision: app.revision, seq: seq_id, size, captions: options.captions, alpha: app.show_alpha });
         }
         if let Some(m) = app.monitor.as_mut() {
             m.frame = frame;
             m.revision = app.revision;
             m.captions = options.captions;
+            m.alpha = app.show_alpha;
         }
     }
 
@@ -3996,6 +4001,11 @@ pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) -> Opti
         }
         ui.add_space(6.0);
         ui.label(egui::RichText::new(app.timecode()).size(10.0).monospace().color(ui::ACCENT_HI));
+        ui.add_space(6.0);
+        let alpha = if app.show_alpha { "Alpha on" } else { "Alpha" };
+        if crate::ui::chip_button(ui, "ff-monitor-alpha", alpha, "Show the frame's alpha as greyscale (a matte preview)").clicked() {
+            app.show_alpha = !app.show_alpha;
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(egui::RichText::new(if app.wall_start.is_some() && app.playing { "wall clock" } else { "audio clock" }).size(9.0).color(ui::TEXT_OFF));
             ui.add_space(4.0);

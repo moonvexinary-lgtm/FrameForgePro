@@ -229,6 +229,9 @@ pub struct App {
     pub color_pick: Option<crate::color::PickTarget>,
     /// The Color workspace's stack width (draggable gutter).
     pub color_stack_w: f32,
+    /// Whether the program monitor shows the frame's alpha as greyscale
+    /// instead of the picture (the matte preview). Session state only.
+    pub show_alpha: bool,
     /// The Roto AI (XMem) panel: runtime fields, consent, the verified runtime
     /// and at most one running job. Session state only — never saved.
     pub roto: crate::roto::RotoState,
@@ -254,6 +257,8 @@ pub struct Monitor {
     /// Whether this texture was rendered with the caption burn-in on, so the
     /// preview shows the styled cues export would ship.
     pub captions: bool,
+    /// Whether this texture is the alpha (matte) view rather than the picture.
+    pub alpha: bool,
 }
 
 /// The cached Source-monitor texture and what it was rendered from.
@@ -347,6 +352,7 @@ impl App {
             color_choice_open: None,
             color_pick: None,
             color_stack_w: 380.0,
+            show_alpha: false,
             roto: crate::roto::RotoState::default(),
             roto_engine: crate::roto_engine::RotoEngineState::default(),
             autosaved_at: None,
