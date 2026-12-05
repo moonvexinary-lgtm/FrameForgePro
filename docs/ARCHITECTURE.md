@@ -602,6 +602,33 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T76 - show the frame's alpha as a matte (CI-verified, run 47565963168)
+
+The program monitor could only show the composited picture, so judging a mask
+or a key by eye meant guessing at the transparent parts. The monitor's header
+now has an `Alpha` chip (`ff-monitor-alpha`): it switches the picture for the
+frame's coverage, drawn as an opaque greyscale matte - white where the frame is
+opaque, black where it is cut out. It is session state only (no undo step), and
+the monitor's render cache keys on it, so toggling re-renders the same frame
+from the engine's pixels rather than reusing the last texture.
+
+`pixels::alpha_image` builds the matte from the rendered image's alpha, the
+companion to `to_color_image`.
+
+- **Test**: `ui_tests::the_monitor_shows_the_frames_alpha_as_a_matte` applies
+  Opacity to the seeded clip, adds a rectangle mask over the left of the frame,
+  checks the picture's alpha is 0 there and 255 inside the mask, clicks the
+  chip, checks the matte's black and white pixels, then clicks again and checks
+  the picture comes back.
+- **History**: red `64abdd4` failed on exactly that (run 47563872697: 206
+  passed, 1 failed - no alpha chip); green `258f5af`.
+- **Limits**: the matte is the composited frame's alpha at the playhead - it
+  does not separate one mask from another or reveal the colour under
+  transparent pixels. It is session state, not saved with the project, and has
+  no undo step.
+- **CI**: run 47565963168 - fmt, clippy `-D warnings`, check, **207 tests**,
+  release build and the binary self-test.
+
 ## T75 - pick a key colour from the program monitor (CI-verified, run 47561265914)
 
 Ultra Key's key colour could only be typed as hex. Every colour row in the
@@ -3338,6 +3365,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T76 | The program monitor's header has an `Alpha` chip (`ff-monitor-alpha`) that swaps the picture for the frame's coverage as an opaque greyscale matte - white where opaque, black where cut out - through `pixels::alpha_image`; it is session state with no undo step, and the monitor's cache keys on it so toggling re-renders the same frame; a UI test masks the left of a clip, checks the picture's alpha, the matte's black and white pixels, and the picture returning | CI-verified, run 47565963168 |
 | T75 | Every Color-workspace colour row has a `pick` chip (`ff-color-pick-<param>`); arming it outlines the program picture and one click writes the rendered pixel under the pointer to that parameter as `#rrggbb`/`#rrggbbaa` through `effects.setParam` with the status "Picked #xxxxxx", the chip or Escape disarming it, one Ctrl+Z restoring the old colour; the monitor keeps the `ColorImage` it uploads so the sample is the pixel shown; a UI test picks Ultra Key's key colour from the bars, checks the document and the status, and undoes | CI-verified, run 47561265914 |
 | T74 | Mask Properties can round corners: a radius field (`ff-mask-corner-radius`, default 24) and a `Round` chip send `masks.roundCorners`, which fillets every sharp corner between straight edges in the static path and every path keyframe and reports the count; the panel refuses zero and a word, one Ctrl+Z restores the sharp path, and a UI test fillets a rectangle into eight points and undoes | CI-verified, run 47549337133 |
 | T73 | A smooth vertex's in/out tangents draw as smaller dots joined to the vertex; dragging one sends `masks.moveVertex` with `handle` `in` or `out` and the pointer's absolute mask point, the engine mirrors the opposite tangent, and one gesture is one undo step; a UI test drags a rectangle vertex's in tangent, checks the point holds and the out tangent mirrors, and undoes | CI-verified, run 47540871512 |
