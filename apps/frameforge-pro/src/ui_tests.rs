@@ -3707,3 +3707,43 @@ fn the_monitor_shows_the_frames_alpha_as_a_matte() {
     let restored = h.app.monitor.as_ref().expect("the monitor rendered a frame").image.clone();
     assert_eq!(restored.pixels[(height / 2) * width + 10].to_srgba_unmultiplied()[3], 0, "the picture comes back after the matte");
 }
+
+#[test]
+fn the_effects_panel_edits_a_text_parameter() {
+    let (mut h, item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    // Lumetri Color's Input LUT File is a real EffectCraft text parameter
+    // (`basicCorrection/inputLutFile`), near the top of the parameter list.
+    {
+        let composition = h.app.compositions.entry(item).or_default();
+        composition.effects.push(frameforge_bridge::EffectLink { effect: "ec.color.lumetri".to_string(), enabled: true, params: Default::default() });
+    }
+    let lut = |h: &Harness| -> String {
+        h.app
+            .compositions
+            .get(&item)
+            .and_then(|c| c.effects.first())
+            .and_then(|l| l.params.get("basicCorrection/inputLutFile"))
+            .and_then(|p| match &p.value {
+                filmcraft_project::keyframe::ParamValue::Text(text) => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    h.app.selected_effect = Some(0);
+    h.app.workspace = crate::app::Workspace::Effects;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(lut(&h), "", "the fixture starts with an empty LUT path");
+
+    let field = egui::Id::new("ff-fx-text-basicCorrection/inputLutFile");
+    assert!(h.rect_of(field).is_some(), "the text parameter has a field");
+    h.focus(field);
+    h.retype("looks/teal.cube");
+    h.click(egui::Id::new("ff-fx-text-set-basicCorrection/inputLutFile"));
+    assert_eq!(lut(&h), "looks/teal.cube", "Set writes the field's text to the parameter (status {:?})", h.app.status);
+
+    h.press(Key::Z, command(false));
+    assert_eq!(lut(&h), "", "one Ctrl+Z restores the empty value");
+}
