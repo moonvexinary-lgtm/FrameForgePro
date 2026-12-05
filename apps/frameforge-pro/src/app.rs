@@ -224,6 +224,9 @@ pub struct App {
     pub color_drafts: crate::color::Drafts,
     /// The Color workspace's open choice list, if one is expanded under a row.
     pub color_choice_open: Option<crate::color::ChoiceOpen>,
+    /// The colour row waiting for a click on the program monitor: the
+    /// eyedropper writes the pixel under the pointer back to that parameter.
+    pub color_pick: Option<crate::color::PickTarget>,
     /// The Color workspace's stack width (draggable gutter).
     pub color_stack_w: f32,
     /// The Roto AI (XMem) panel: runtime fields, consent, the verified runtime
@@ -241,6 +244,9 @@ pub struct App {
 /// The cached program-monitor texture and what it was rendered from.
 pub struct Monitor {
     pub texture: egui::TextureHandle,
+    /// The same pixels the texture was uploaded from, kept so a workspace can
+    /// sample them (the Color workspace's eyedropper).
+    pub image: egui::ColorImage,
     pub frame: i64,
     pub revision: u64,
     pub seq: ItemId,
@@ -339,6 +345,7 @@ impl App {
             color_effect: None,
             color_drafts: crate::color::Drafts::default(),
             color_choice_open: None,
+            color_pick: None,
             color_stack_w: 380.0,
             roto: crate::roto::RotoState::default(),
             roto_engine: crate::roto_engine::RotoEngineState::default(),

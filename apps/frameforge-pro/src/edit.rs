@@ -3946,10 +3946,11 @@ pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) -> Opti
         let size = (rendered.w as u32, rendered.h as u32);
         let image = pixels::to_color_image(&rendered);
         if let Some(m) = app.monitor.as_mut().filter(|m| m.seq == seq_id) {
-            m.texture.set(image, egui::TextureOptions::default());
+            m.texture.set(image.clone(), egui::TextureOptions::default());
+            m.image = image;
         } else {
-            let texture = ui.ctx().load_texture("program-monitor", image, egui::TextureOptions::default());
-            app.monitor = Some(Monitor { texture, frame, revision: app.revision, seq: seq_id, size, captions: options.captions });
+            let texture = ui.ctx().load_texture("program-monitor", image.clone(), egui::TextureOptions::default());
+            app.monitor = Some(Monitor { texture, image, frame, revision: app.revision, seq: seq_id, size, captions: options.captions });
         }
         if let Some(m) = app.monitor.as_mut() {
             m.frame = frame;

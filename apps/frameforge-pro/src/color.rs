@@ -65,6 +65,25 @@ impl ChoiceOpen {
     }
 }
 
+/// The colour row whose eyedropper is armed: the clip, effect index and
+/// parameter a click on the program monitor will write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickTarget {
+    pub clip: filmcraft_project::ClipId,
+    pub effect: usize,
+    pub param: String,
+}
+
+impl PickTarget {
+    pub fn new(clip: filmcraft_project::ClipId, effect: usize, param: &str) -> Self {
+        Self { clip, effect, param: param.to_string() }
+    }
+
+    pub fn matches(&self, clip: filmcraft_project::ClipId, effect: usize, param: &str) -> bool {
+        self.clip == clip && self.effect == effect && self.param == param
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let Some((clip, _)) = app.selected_clip() else {
         ui.painter().rect_filled(body, 0.0, crate::ui::BG_APP);
@@ -84,7 +103,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let stack_w = app.color_stack_w.clamp(280.0, body.width() - 320.0);
     let stack = egui::Rect::from_min_max(egui::pos2(body.min.x + stack_w, body.min.y), body.max);
     let monitor = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + stack_w, body.max.y));
-    let _ = edit::monitor_panel(app, ui, monitor);
+    if let Some(picture) = edit::monitor_panel(app, ui, monitor) {
+        pick_color(app, ui, picture);
+    }
     let mut stack_w_value = app.color_stack_w;
     crate::app::gutter_v(ui, body.min.x + stack_w, body.min.y, body.max.y, &mut stack_w_value);
     app.color_stack_w = stack_w_value;
@@ -295,6 +316,7 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
     let mut key_toggles: Vec<String> = Vec::new();
     let mut deletions: Vec<(String, i64)> = Vec::new();
     let mut clears: Vec<String> = Vec::new();
+    let mut picks: Vec<String> = Vec::new();
     let mut invalid: Option<String> = None;
     egui::ScrollArea::vertical().show(panel, |ui| {
         for p in &def.params {
@@ -394,6 +416,14 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
                                 }
                                 None => invalid = Some("A colour is #rrggbb or #rrggbbaa".to_string()),
                             }
+                        }
+                        // The eyedropper arms this row and lets one click on the
+                        // program picture supply the colour, which is how a key
+                        // colour is normally chosen.
+                        let armed = app.color_pick.as_ref().is_some_and(|target| target.matches(clip, effect_index, p.id));
+                        let pick = if armed { "picking…" } else { "pick" };
+                        if crate::ui::chip_button(ui, &format!("ff-color-pick-{}", p.id), pick, "Pick this colour from the program monitor").clicked() {
+                            picks.push(p.id.to_string());
                         }
                     }
                     filmcraft_project::ParamKind::Angle => {
@@ -628,6 +658,16 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
     if let Some(message) = invalid {
         app.status = message;
     }
+    for param in picks {
+        let armed = app.color_pick.as_ref().is_some_and(|target| target.matches(clip, effect_index, &param));
+        if armed {
+            app.color_pick = None;
+            app.status = "Colour picking cancelled".to_string();
+        } else {
+            app.color_pick = Some(PickTarget::new(clip, effect_index, &param));
+            app.status = "Click the picture to pick the colour".to_string();
+        }
+    }
     for (param, value, time, merge, begin) in writes {
         let mut params = serde_json::json!({"clip": clip.0, "effect": effect_index, "param": param, "value": value});
         // An animated parameter's write is a keyframe write: name the
@@ -690,6 +730,54 @@ fn parameters(app: &mut App, panel: &mut egui::Ui, clip: filmcraft_project::Clip
             Ok(_) => app.status = "Keyframe removed".to_string(),
             Err(e) => app.status = e,
         }
+    }
+}
+
+/// The eyedropper: while a colour row's Pick chip is armed, the program
+/// picture is clickable and a click writes the pixel under the pointer back to
+/// that parameter as `#rrggbb` (or `#rrggbbaa` when it is not opaque), one
+/// undoable `effects.setParam`. Clicking again, or Escape, disarms it.
+fn pick_color(app: &mut App, ui: &mut egui::Ui, picture: egui::Rect) {
+    let Some(target) = app.color_pick.clone() else { return };
+    let Some(size) = app.monitor.as_ref().map(|m| m.size) else { return };
+    if size.0 == 0 || size.1 == 0 {
+        return;
+    }
+    // The monitor letterboxes the picture with this same fit, so screen points
+    // map to image pixels through one uniform scale.
+    let fitted = crate::ui::fit_rect(picture, size);
+    let response = ui.interact(fitted, egui::Id::new("ff-color-pick-monitor"), egui::Sense::click());
+    ui.painter().rect_stroke(fitted, 0.0, egui::Stroke::new(2.0, crate::ui::ACCENT_HI), egui::StrokeKind::Inside);
+    if response.clicked()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        // Clamp just inside the edge so a click on the border still names a
+        // pixel rather than the row after the image.
+        let fx = ((pointer.x - fitted.min.x) / fitted.width()).clamp(0.0, 0.999_999);
+        let fy = ((pointer.y - fitted.min.y) / fitted.height()).clamp(0.0, 0.999_999);
+        let x = (fx * size.0 as f32) as usize;
+        let y = (fy * size.1 as f32) as usize;
+        let pixel = app.monitor.as_ref().and_then(|m| m.image.pixels.get(y * m.image.size[0] + x)).copied();
+        if let Some(pixel) = pixel {
+            let [r, g, b, a] = pixel.to_srgba_unmultiplied();
+            let hex = filmcraft_color::to_hex([r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a as f32 / 255.0]);
+            let params = serde_json::json!({"clip": target.clip.0, "effect": target.effect, "param": target.param.clone(), "value": hex});
+            match app.execute("effects.setParam", params) {
+                Ok(_) => {
+                    app.status = format!("Picked {hex}");
+                    // The row must show the colour the document now holds, not
+                    // the one it was loaded from before the click.
+                    if let Some(draft) = app.color_drafts.rows.get_mut(&(target.effect, target.param)) {
+                        draft.loaded = hex.clone();
+                        draft.text = hex;
+                    }
+                }
+                Err(e) => app.status = e,
+            }
+        }
+    }
+    if response.clicked() || ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        app.color_pick = None;
     }
 }
 
