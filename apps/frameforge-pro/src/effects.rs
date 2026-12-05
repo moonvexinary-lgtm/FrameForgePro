@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use filmcraft_geom::Vec2;
 use filmcraft_project::ItemId;
 use filmcraft_project::keyframe::{Param, ParamValue};
 use frameforge_bridge::{EffectParamUi, EffectValue, effect_name, effect_params};
@@ -253,6 +254,66 @@ fn edit_text(app: &mut App, item: ItemId, effect: usize, param: &frameforge_brid
         }
         app.mark_dirty();
     }
+}
+
+/// A point parameter (`EffectValue::Vec2`): an x and a y field and a `Set`
+/// chip, the same two-field shape the Color workspace's point rows use. The
+/// pair is written as the project's `Vec2`; a coordinate that is not a finite
+/// number is refused unchanged (JSON cannot carry a NaN "auto").
+fn edit_point(app: &mut App, item: ItemId, effect: usize, param: &frameforge_bridge::ParamInfo, key_time: filmcraft_time::Tick, ui: &mut egui::Ui) {
+    let current = app
+        .compositions
+        .get(&item)
+        .and_then(|c| c.effects.get(effect))
+        .and_then(|l| l.params.get(&param.id))
+        .map(|p| p.value_at(key_time))
+        .and_then(|v| v.as_vec2())
+        .map(|v| (v.x, v.y))
+        .or(match &param.default {
+            EffectValue::Vec2(v) => Some((v[0], v[1])),
+            _ => None,
+        })
+        .unwrap_or((0.5, 0.5));
+    let text = |v: f64| format!("{v:.2}");
+    let (x_text, y_text, set) = ui
+        .horizontal(|ui| {
+            ui.label(&param.name);
+            let x_text = {
+                let draft = app.effect_drafts.row(effect, &format!("{}.x", param.id), &text(current.0));
+                ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-fx-point-x-{}", param.id))).desired_width(56.0));
+                draft.text.clone()
+            };
+            let y_text = {
+                let draft = app.effect_drafts.row(effect, &format!("{}.y", param.id), &text(current.1));
+                ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-fx-point-y-{}", param.id))).desired_width(56.0));
+                draft.text.clone()
+            };
+            let set = crate::ui::chip_button(ui, &format!("ff-fx-point-set-{}", param.id), "Set", "Set this point from two numbers").clicked();
+            (x_text, y_text, set)
+        })
+        .inner;
+    if !set {
+        return;
+    }
+    let (Some(x), Some(y)) = (crate::color::parse_coordinate(&x_text), crate::color::parse_coordinate(&y_text)) else {
+        app.status = "A point is two finite numbers, e.g. 0.25 and 0.75".to_string();
+        return;
+    };
+    for (suffix, value) in [("x", x), ("y", y)] {
+        let canonical = text(value);
+        let draft = app.effect_drafts.row(effect, &format!("{}.{suffix}", param.id), &canonical);
+        draft.loaded = canonical.clone();
+        draft.text = canonical;
+    }
+    if let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect)) {
+        let entry = link.params.entry(param.id.clone()).or_insert_with(|| Param::new(ParamValue::Vec2(Vec2::new(x, y))));
+        if entry.is_animated() {
+            entry.put_keyframe(key_time, ParamValue::Vec2(Vec2::new(x, y)));
+        } else {
+            entry.value = ParamValue::Vec2(Vec2::new(x, y));
+        }
+    }
+    app.mark_dirty();
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
@@ -510,6 +571,7 @@ fn parameters(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: ItemId) 
                     EffectParamUi::Popup { .. } => edit_choice(app, item, effect, param, ui),
                     EffectParamUi::Color => edit_color(app, item, effect, param, ui),
                     EffectParamUi::Text => edit_text(app, item, effect, param, key_time, ui),
+                    EffectParamUi::Point => edit_point(app, item, effect, param, key_time, ui),
                     EffectParamUi::Number | EffectParamUi::Slider { .. } | EffectParamUi::Percent | EffectParamUi::Angle | EffectParamUi::Pixels => {
                         edit_scalar(app, item, effect, param, key_time, ui)
                     }

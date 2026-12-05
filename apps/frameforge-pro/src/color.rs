@@ -233,7 +233,7 @@ fn reset_parameter(app: &mut App, clip: filmcraft_project::ClipId, effect: usize
 /// `auto` (a point's NaN spelling) and for anything that is not a number at
 /// all. A two-coordinate write needs both as JSON numbers, and JSON has no
 /// NaN, so `auto` cannot be sent to the engine.
-fn parse_coordinate(text: &str) -> Option<f64> {
+pub(crate) fn parse_coordinate(text: &str) -> Option<f64> {
     let trimmed = text.trim();
     if trimmed.eq_ignore_ascii_case("auto") {
         return None;
