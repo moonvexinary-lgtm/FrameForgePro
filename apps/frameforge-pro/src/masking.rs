@@ -202,11 +202,11 @@ fn canvas_vertices(app: &mut App, ui: &mut egui::Ui, picture: egui::Rect, clip: 
     };
     let effect = mask["effect"].as_u64().unwrap_or(0) as usize;
     let index = mask["mask"].as_u64().unwrap_or(0) as usize;
-    let points: Vec<[f64; 2]> = mask["path"]["vertices"]
+    let vertices: Vec<([f64; 2], [f64; 2], [f64; 2])> = mask["path"]["vertices"]
         .as_array()
-        .map(|vertices| vertices.iter().filter_map(|v| Some([v["p"][0].as_f64()?, v["p"][1].as_f64()?])).collect())
+        .map(|vertices| vertices.iter().filter_map(|v| Some((point_of(&v["p"])?, point_of(&v["in"])?, point_of(&v["out"])?))).collect())
         .unwrap_or_default();
-    if points.len() < 3 {
+    if vertices.len() < 3 {
         return;
     }
     // The monitor letterboxes the picture with this same fit, so mask pixels
@@ -217,43 +217,67 @@ fn canvas_vertices(app: &mut App, ui: &mut egui::Ui, picture: egui::Rect, clip: 
         return;
     }
     let screen = |point: [f64; 2]| egui::pos2(picture.min.x + point[0] as f32 * scale, picture.min.y + point[1] as f32 * scale);
-    let outline: Vec<egui::Pos2> = points.iter().map(|point| screen(*point)).collect();
+    let outline: Vec<egui::Pos2> = vertices.iter().map(|(point, _, _)| screen(*point)).collect();
     let painter = ui.painter();
     for pair in outline.windows(2) {
         painter.line_segment([pair[0], pair[1]], egui::Stroke::new(1.0, ui::ACCENT));
     }
     painter.line_segment([outline[outline.len() - 1], outline[0]], egui::Stroke::new(1.0, ui::ACCENT));
 
-    let mut moved = None;
-    for (vertex, centre) in outline.iter().enumerate() {
-        let hit = egui::Rect::from_center_size(*centre, egui::vec2(18.0, 18.0));
-        let response = ui.interact(hit, egui::Id::new(format!("ff-mask-handle-{vertex}")), egui::Sense::drag());
-        let hot = response.hovered() || response.dragged();
-        let radius = if hot { 6.0 } else { 4.5 };
-        ui.painter().circle_filled(*centre, radius, if hot { ui::ACCENT_HI } else { ui::ACCENT });
-        ui.painter().circle_stroke(*centre, radius, egui::Stroke::new(1.0, egui::Color32::WHITE));
-        if response.drag_started() {
-            ui.ctx().data_mut(|data| {
-                let serial = data.get_temp::<u64>(egui::Id::new("ff-mask-drag-serial")).unwrap_or(0) + 1;
-                data.insert_temp(egui::Id::new("ff-mask-drag-serial"), serial);
-                data.insert_temp(egui::Id::new("ff-mask-drag-key"), format!("mask-vertex-{serial}"));
-            });
+    // A `masks.moveVertex` gesture: the vertex, which of its three handles the
+    // pointer grabbed, and the mask-space point under the pointer.
+    let mut moved: Option<(usize, &'static str, [f64; 2])> = None;
+    for (vertex, (point, t_in, t_out)) in vertices.iter().enumerate() {
+        let centre = screen(*point);
+        if let Some(to) = overlay_dot(ui, egui::Id::new(format!("ff-mask-handle-{vertex}")), centre, 4.5, picture, scale) {
+            moved = Some((vertex, "point", to));
         }
-        let pointer = response.interact_pointer_pos().filter(|_| response.dragged());
-        if let Some(pointer) = pointer {
-            let x = ((pointer.x - picture.min.x) / scale) as f64;
-            let y = ((pointer.y - picture.min.y) / scale) as f64;
-            moved = Some((vertex, [x, y]));
+        // Only a smooth vertex has tangents; a corner's are zero, so it shows
+        // one dot and its curve has nothing to pull.
+        for (handle, tangent) in [("in", t_in), ("out", t_out)] {
+            if *tangent == [0.0, 0.0] {
+                continue;
+            }
+            let tip = screen([point[0] + tangent[0], point[1] + tangent[1]]);
+            ui.painter().line_segment([centre, tip], egui::Stroke::new(1.0, ui::TEXT_LO));
+            if let Some(to) = overlay_dot(ui, egui::Id::new(format!("ff-mask-tangent-{vertex}-{handle}")), tip, 3.0, picture, scale) {
+                moved = Some((vertex, handle, to));
+            }
         }
     }
-    if let Some((vertex, to)) = moved {
+    if let Some((vertex, handle, to)) = moved {
         let key = ui.ctx().data(|data| data.get_temp::<String>(egui::Id::new("ff-mask-drag-key"))).unwrap_or_else(|| "mask-vertex".to_string());
-        let params = serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "vertex": vertex, "to": to, "merge": key });
+        let params = serde_json::json!({ "clip": clip.0, "effect": effect, "mask": index, "vertex": vertex, "handle": handle, "to": to, "merge": key });
         match app.execute("masks.moveVertex", params) {
-            Ok(_) => app.status = "Vertex moved".to_string(),
+            Ok(_) => app.status = if handle == "point" { "Vertex moved" } else { "Tangent moved" }.to_string(),
             Err(e) => app.status = e,
         }
     }
+}
+
+/// One draggable dot over the picture. Returns the pointer's mask-space point
+/// while the dot is being dragged, and starts a fresh merge key at the gesture.
+fn overlay_dot(ui: &egui::Ui, id: egui::Id, centre: egui::Pos2, radius: f32, picture: egui::Rect, scale: f32) -> Option<[f64; 2]> {
+    let hit = egui::Rect::from_center_size(centre, egui::vec2(radius * 4.0, radius * 4.0));
+    let response = ui.interact(hit, id, egui::Sense::drag());
+    let hot = response.hovered() || response.dragged();
+    let shown = if hot { radius * 1.35 } else { radius };
+    ui.painter().circle_filled(centre, shown, if hot { ui::ACCENT_HI } else { ui::ACCENT });
+    ui.painter().circle_stroke(centre, shown, egui::Stroke::new(1.0, egui::Color32::WHITE));
+    if response.drag_started() {
+        ui.ctx().data_mut(|data| {
+            let serial = data.get_temp::<u64>(egui::Id::new("ff-mask-drag-serial")).unwrap_or(0) + 1;
+            data.insert_temp(egui::Id::new("ff-mask-drag-serial"), serial);
+            data.insert_temp(egui::Id::new("ff-mask-drag-key"), format!("mask-vertex-{serial}"));
+        });
+    }
+    let pointer = response.interact_pointer_pos().filter(|_| response.dragged())?;
+    Some([((pointer.x - picture.min.x) / scale) as f64, ((pointer.y - picture.min.y) / scale) as f64])
+}
+
+/// A two-number point from the engine's JSON, `[x, y]`.
+fn point_of(value: &serde_json::Value) -> Option<[f64; 2]> {
+    Some([value[0].as_f64()?, value[1].as_f64()?])
 }
 
 fn mask_inspector(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: Option<ClipId>) {
