@@ -3463,3 +3463,46 @@ fn converting_a_mask_vertex_toggles_between_corner_and_smooth() {
     assert!(corners(&mut h), "an out-of-range vertex is refused unchanged");
     assert!(h.app.status.contains("0 to 3"), "the status names the valid range (status {:?})", h.app.status);
 }
+
+#[test]
+fn dragging_a_mask_vertex_on_the_monitor_is_one_undo_per_gesture() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("a video effect carries the mask");
+    let added = h
+        .app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "rectangle", "center": [640.0, 360.0], "size": [400.0, 300.0]}))
+        .expect("a rectangle mask is created");
+    let effect = added["effect"].as_u64().expect("the mask names its effect") as usize;
+    let mask = added["mask"].as_u64().expect("the mask names its index") as usize;
+    let rectangle = mask_points(&mut h, clip, effect, mask);
+
+    h.app.workspace = crate::app::Workspace::Masking;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let handle = egui::Id::new("ff-mask-handle-0");
+    let from = h.rect_of(handle).expect("the mask draws a first vertex handle").center();
+    let path = [from + egui::vec2(20.0, 10.0), from + egui::vec2(40.0, 20.0)];
+    h.drag(from, &path);
+    let moved = mask_points(&mut h, clip, effect, mask);
+    assert_eq!(moved.len(), 4, "the drag keeps the four vertices");
+    assert!(moved[0].0 > rectangle[0].0, "the dragged vertex follows the pointer right (status {:?})", h.app.status);
+    assert!(moved[0].1 > rectangle[0].1, "the dragged vertex follows the pointer down");
+    assert_eq!(moved[1..], rectangle[1..], "the other vertices stay put");
+    assert_eq!(h.app.status, "Vertex moved", "the status names the edit");
+
+    // A second drag of the same handle, without an undo in between, is a new
+    // gesture: the first Ctrl+Z returns to the first drag's result, not the
+    // rectangle, so the two gestures are separate undo steps.
+    h.frame(Vec::new());
+    let from = h.rect_of(handle).expect("the handle is still there").center();
+    h.drag(from, &[from + egui::vec2(-30.0, 0.0)]);
+    let again = mask_points(&mut h, clip, effect, mask);
+    assert_ne!(again, rectangle, "the second drag moves the vertex again");
+    assert_ne!(again, moved, "the second drag changes the first drag's position");
+    h.press(Key::Z, command(false));
+    assert_eq!(mask_points(&mut h, clip, effect, mask), moved, "the first undo returns to the first drag");
+    h.press(Key::Z, command(false));
+    assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "the second undo returns to the rectangle");
+}
