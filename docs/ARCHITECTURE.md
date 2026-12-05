@@ -602,6 +602,37 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T75 - pick a key colour from the program monitor (CI-verified, run 47561265914)
+
+Ultra Key's key colour could only be typed as hex. Every colour row in the
+Color workspace now has a `pick` chip: clicking it arms an eyedropper and
+outlines the letterboxed program picture, and one click samples the rendered
+pixel under the pointer, writes it to that parameter as `#rrggbb` (or
+`#rrggbbaa` when the pixel is not opaque) through `effects.setParam`, updates
+the row's draft and reports "Picked #xxxxxx". Clicking the chip again or
+pressing Escape disarms it.
+
+The monitor now keeps the `ColorImage` it uploads, so a workspace can sample
+the same pixels the texture shows. The sample maps screen points through the
+monitor's own fit, so the picked pixel is the one under the pointer.
+
+- **Test**: `ui_tests::picking_a_key_colour_from_the_monitor_sets_the_parameter_and_undoes`
+  applies Ultra Key to the seeded clip, arms `key_color`, renders the same
+  frame independently to know the pixel under the click, clicks the picture,
+  checks the document took that colour with the status naming it, the
+  eyedropper disarms, and one Ctrl+Z restores the default green.
+- **History**: red `e9ea919` failed on exactly that (run 47555300646:
+  205 passed, 1 failed - no pick chip). The first green `fe229cb`
+  then failed only on the disarm assertion (run 47558593283: 205 passed,
+  1 failed - egui still reported the previous frame's widget); `d1a6067`
+  checks the disarm behaviourally and is green.
+- **Limits**: the eyedropper samples the composited picture (what the monitor
+  shows), not the clip's untouched source, and it takes one pixel with no
+  averaging. The picked alpha is the pixel's, so a keyed-out pixel picks a
+  transparent colour.
+- **CI**: run 47561265914 - fmt, clippy `-D warnings`, check, **206 tests**,
+  release build and the binary self-test.
+
 ## T74 - round a mask corner from Mask Properties (CI-verified, run 47549337133)
 
 Mask Properties could retype a path, move the whole mask, delete, insert and
@@ -3307,6 +3338,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T75 | Every Color-workspace colour row has a `pick` chip (`ff-color-pick-<param>`); arming it outlines the program picture and one click writes the rendered pixel under the pointer to that parameter as `#rrggbb`/`#rrggbbaa` through `effects.setParam` with the status "Picked #xxxxxx", the chip or Escape disarming it, one Ctrl+Z restoring the old colour; the monitor keeps the `ColorImage` it uploads so the sample is the pixel shown; a UI test picks Ultra Key's key colour from the bars, checks the document and the status, and undoes | CI-verified, run 47561265914 |
 | T74 | Mask Properties can round corners: a radius field (`ff-mask-corner-radius`, default 24) and a `Round` chip send `masks.roundCorners`, which fillets every sharp corner between straight edges in the static path and every path keyframe and reports the count; the panel refuses zero and a word, one Ctrl+Z restores the sharp path, and a UI test fillets a rectangle into eight points and undoes | CI-verified, run 47549337133 |
 | T73 | A smooth vertex's in/out tangents draw as smaller dots joined to the vertex; dragging one sends `masks.moveVertex` with `handle` `in` or `out` and the pointer's absolute mask point, the engine mirrors the opposite tangent, and one gesture is one undo step; a UI test drags a rectangle vertex's in tangent, checks the point holds and the out tangent mirrors, and undoes | CI-verified, run 47540871512 |
 | T72 | The Masking monitor outlines the selected mask and draws a handle per vertex; dragging one sends `masks.moveVertex` with the pointer's absolute mask point, and a per-gesture merge key makes each drag one undo step; a UI test drags a rectangle's vertex 0 twice without undo and steps back through both positions | CI-verified, run 47476233835 |
