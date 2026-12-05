@@ -343,6 +343,11 @@ fn mask_points(h: &mut Harness, clip: filmcraft_project::ClipId, effect: usize, 
     mask_vertices(h, clip, effect, mask).iter().map(|v| (v["p"][0].as_f64().unwrap_or_default(), v["p"][1].as_f64().unwrap_or_default())).collect()
 }
 
+/// One vertex field as the engine lists it, `[x, y]` to a tuple.
+fn json_pair(value: &serde_json::Value) -> (f64, f64) {
+    (value[0].as_f64().unwrap_or_default(), value[1].as_f64().unwrap_or_default())
+}
+
 /// Lay the timeline out at a known zoom and return the body rect and the V1
 /// clip's painted rect, both in screen points. `zoom` is set directly and one
 /// frame is rendered, so the rects egui stores belong to that layout; the clip
@@ -3505,4 +3510,41 @@ fn dragging_a_mask_vertex_on_the_monitor_is_one_undo_per_gesture() {
     assert_eq!(mask_points(&mut h, clip, effect, mask), moved, "the first undo returns to the first drag");
     h.press(Key::Z, command(false));
     assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "the second undo returns to the rectangle");
+}
+
+#[test]
+fn dragging_a_mask_tangent_handle_moves_the_curve_and_undoes() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("a video effect carries the mask");
+    let added = h
+        .app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "rectangle", "center": [640.0, 360.0], "size": [400.0, 300.0]}))
+        .expect("a rectangle mask is created");
+    let effect = added["effect"].as_u64().expect("the mask names its effect") as usize;
+    let mask = added["mask"].as_u64().expect("the mask names its index") as usize;
+    h.app
+        .execute("masks.toggleVertexSmooth", serde_json::json!({"clip": clip.0, "effect": effect, "mask": mask, "vertex": 0}))
+        .expect("vertex 0 becomes smooth");
+    let before = mask_vertices(&mut h, clip, effect, mask);
+    let point = json_pair(&before[0]["p"]);
+    assert_ne!(json_pair(&before[0]["in"]), (0.0, 0.0), "the smooth vertex has tangents");
+
+    h.app.workspace = crate::app::Workspace::Masking;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let tangent = egui::Id::new("ff-mask-tangent-0-in");
+    let from = h.rect_of(tangent).expect("a smooth vertex draws its in tangent").center();
+    h.drag(from, &[from + egui::vec2(0.0, -24.0)]);
+    let after = mask_vertices(&mut h, clip, effect, mask);
+    assert_eq!(json_pair(&after[0]["p"]), point, "the point stays put");
+    let t_in = json_pair(&after[0]["in"]);
+    assert_ne!(t_in, json_pair(&before[0]["in"]), "the in tangent follows the pointer (status {:?})", h.app.status);
+    assert_eq!(json_pair(&after[0]["out"]), (-t_in.0, -t_in.1), "the opposite tangent mirrors it");
+    assert_eq!(after[1..], before[1..], "the other vertices keep their handles");
+    assert_eq!(h.app.status, "Tangent moved", "the status names the edit");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(mask_vertices(&mut h, clip, effect, mask), before, "one Ctrl+Z restores both tangents");
 }
