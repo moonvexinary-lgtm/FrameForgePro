@@ -3747,3 +3747,38 @@ fn the_effects_panel_edits_a_text_parameter() {
     h.press(Key::Z, command(false));
     assert_eq!(lut(&h), "", "one Ctrl+Z restores the empty value");
 }
+
+#[test]
+fn the_effects_panel_edits_a_point_parameter() {
+    let (mut h, item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    // Twirl's centre is a real EffectCraft point parameter (`center`); the
+    // fixture leaves it unset, so the row shows the effect's default.
+    {
+        let composition = h.app.compositions.entry(item).or_default();
+        composition.effects.push(frameforge_bridge::EffectLink { effect: "ec.distort.twirl".to_string(), enabled: true, params: Default::default() });
+    }
+    let center = |h: &Harness| -> Option<(f64, f64)> {
+        h.app.compositions.get(&item).and_then(|c| c.effects.first()).and_then(|l| l.params.get("center")).and_then(|p| p.value.as_vec2()).map(|v| (v.x, v.y))
+    };
+    h.app.selected_effect = Some(0);
+    h.app.workspace = crate::app::Workspace::Effects;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(center(&h), None, "the fixture has no centre yet");
+
+    let x = egui::Id::new("ff-fx-point-x-center");
+    let y = egui::Id::new("ff-fx-point-y-center");
+    assert!(h.rect_of(x).is_some(), "the point parameter has an x field");
+    assert!(h.rect_of(y).is_some(), "the point parameter has a y field");
+    h.focus(x);
+    h.retype("0.25");
+    h.focus(y);
+    h.retype("0.75");
+    h.click(egui::Id::new("ff-fx-point-set-center"));
+    assert_eq!(center(&h), Some((0.25, 0.75)), "Set writes both coordinates (status {:?})", h.app.status);
+
+    h.press(Key::Z, command(false));
+    assert_eq!(center(&h), None, "one Ctrl+Z removes the written point");
+}
