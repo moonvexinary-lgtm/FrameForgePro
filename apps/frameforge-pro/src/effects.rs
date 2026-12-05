@@ -212,6 +212,49 @@ fn edit_color(app: &mut App, item: ItemId, effect: usize, param: &frameforge_bri
     }
 }
 
+/// A text parameter (`EffectValue::Str`): a field and a Set chip, so a path or
+/// a name can be written without pretending it is a number. The draft reloads
+/// when the document value changes (an undo, a reset); an animated parameter
+/// gains a key at the playhead, like the scalar rows.
+fn edit_text(app: &mut App, item: ItemId, effect: usize, param: &frameforge_bridge::ParamInfo, key_time: filmcraft_time::Tick, ui: &mut egui::Ui) {
+    let current = app
+        .compositions
+        .get(&item)
+        .and_then(|c| c.effects.get(effect))
+        .and_then(|l| l.params.get(&param.id))
+        .and_then(|p| match p.value_at(key_time) {
+            ParamValue::Text(text) => Some(text),
+            _ => None,
+        })
+        .or(match &param.default {
+            EffectValue::Str(text) => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let draft = app.effect_drafts.row(effect, &param.id, &current);
+    let mut set = false;
+    ui.horizontal(|ui| {
+        ui.label(&param.name);
+        ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-fx-text-{}", param.id))).desired_width(140.0));
+        if crate::ui::chip_button(ui, &format!("ff-fx-text-set-{}", param.id), "Set", "Write this text to the parameter").clicked() {
+            set = true;
+        }
+    });
+    if set {
+        let text = draft.text.clone();
+        draft.loaded = text.clone();
+        if let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect)) {
+            let entry = link.params.entry(param.id.clone()).or_insert_with(|| Param::new(ParamValue::Text(text.clone())));
+            if entry.is_animated() {
+                entry.put_keyframe(key_time, ParamValue::Text(text));
+            } else {
+                entry.value = ParamValue::Text(text);
+            }
+        }
+        app.mark_dirty();
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     // What the workspace edits: the selected clip's media item, or one picked
     // by hand.
@@ -466,6 +509,7 @@ fn parameters(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: ItemId) 
                     EffectParamUi::Checkbox => edit_bool(app, item, effect, param, ui),
                     EffectParamUi::Popup { .. } => edit_choice(app, item, effect, param, ui),
                     EffectParamUi::Color => edit_color(app, item, effect, param, ui),
+                    EffectParamUi::Text => edit_text(app, item, effect, param, key_time, ui),
                     EffectParamUi::Number | EffectParamUi::Slider { .. } | EffectParamUi::Percent | EffectParamUi::Angle | EffectParamUi::Pixels => {
                         edit_scalar(app, item, effect, param, key_time, ui)
                     }

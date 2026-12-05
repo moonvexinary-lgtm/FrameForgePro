@@ -222,6 +222,9 @@ pub struct App {
     /// The Color workspace's text drafts, one per editable parameter: the
     /// document value each was loaded from and the text being typed.
     pub color_drafts: crate::color::Drafts,
+    /// The Effects workspace's text drafts, kept apart from the Color
+    /// workspace's: the two panels index different effect lists.
+    pub effect_drafts: crate::color::Drafts,
     /// The Color workspace's open choice list, if one is expanded under a row.
     pub color_choice_open: Option<crate::color::ChoiceOpen>,
     /// The colour row waiting for a click on the program monitor: the
@@ -349,6 +352,7 @@ impl App {
             timeline_drag: None,
             color_effect: None,
             color_drafts: crate::color::Drafts::default(),
+            effect_drafts: crate::color::Drafts::default(),
             color_choice_open: None,
             color_pick: None,
             color_stack_w: 380.0,
