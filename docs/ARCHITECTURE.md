@@ -602,6 +602,31 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T74 - round a mask corner from Mask Properties (CI-verified, run 47549337133)
+
+Mask Properties could retype a path, move the whole mask, delete, insert and
+convert vertices, and drag points and tangents, but every sharp corner stayed
+sharp. The engine's `masks.roundCorners` already replaces each corner between
+straight edges with a circular fillet of a pixel radius, in the static path and
+every path keyframe, and reports how many it rounded.
+
+A CORNERS section now has a radius field (default 24) and a `Round` chip. The
+panel refuses zero, a negative and a word before sending, because the engine
+needs a radius above zero, and reports "N corners rounded". One Ctrl+Z restores
+the sharp path.
+
+- **Test**: `ui_tests::rounding_a_mask_corner_fillets_the_rectangle_and_undoes`
+  creates a rectangle, rounds it at radius 24, checks the four corners became
+  eight fillet points with the status "4 corners rounded", undoes to the
+  rectangle with one Ctrl+Z, and refuses a zero radius unchanged with a status
+  naming the rule.
+- **History**: red `669eac9` failed on exactly that (run 47546735577:
+  204 passed, 1 failed - no corner radius field); green `70d9dde`.
+- **Limits**: every sharp corner rounds together; rounding a subset is not
+  exposed, and a second Round reports the engine's "no sharp corner" error.
+- **CI**: run 47549337133 - fmt, clippy `-D warnings`, check, **205 tests**,
+  release build and the binary self-test.
+
 ## T73 - drag mask tangent handles on the program monitor (CI-verified, run 47540871512)
 
 A smooth vertex's curve was fixed by Convert's derived tangents: the monitor
@@ -3282,6 +3307,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T74 | Mask Properties can round corners: a radius field (`ff-mask-corner-radius`, default 24) and a `Round` chip send `masks.roundCorners`, which fillets every sharp corner between straight edges in the static path and every path keyframe and reports the count; the panel refuses zero and a word, one Ctrl+Z restores the sharp path, and a UI test fillets a rectangle into eight points and undoes | CI-verified, run 47549337133 |
 | T73 | A smooth vertex's in/out tangents draw as smaller dots joined to the vertex; dragging one sends `masks.moveVertex` with `handle` `in` or `out` and the pointer's absolute mask point, the engine mirrors the opposite tangent, and one gesture is one undo step; a UI test drags a rectangle vertex's in tangent, checks the point holds and the out tangent mirrors, and undoes | CI-verified, run 47540871512 |
 | T72 | The Masking monitor outlines the selected mask and draws a handle per vertex; dragging one sends `masks.moveVertex` with the pointer's absolute mask point, and a per-gesture merge key makes each drag one undo step; a UI test drags a rectangle's vertex 0 twice without undo and steps back through both positions | CI-verified, run 47476233835 |
 | T71 | Mask Properties can convert a vertex: a `Convert` chip sends the numbered vertex to `masks.toggleVertexSmooth`, which turns a corner into a smooth vertex with neighbour-aligned handles and back, in the static path and every path keyframe; the panel checks the index, each click is one undo step, and a UI test toggles vertex 0 of a rectangle twice, undoes each, and refuses `9` | CI-verified, run 47270212673 |
