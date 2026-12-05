@@ -3670,3 +3670,40 @@ fn picking_a_key_colour_from_the_monitor_sets_the_parameter_and_undoes() {
     h.press(Key::Z, command(false));
     assert_eq!(key_colour(&h), before, "one Ctrl+Z restores the default key colour");
 }
+
+#[test]
+fn the_monitor_shows_the_frames_alpha_as_a_matte() {
+    let (mut h, _) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("the opacity effect is applied");
+    h.app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "rectangle", "center": [320.0, 360.0], "size": [400.0, 600.0]}))
+        .expect("a rectangle mask cuts the left side out");
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+
+    let chip = egui::Id::new("ff-monitor-alpha");
+    assert!(h.rect_of(chip).is_some(), "the monitor has an alpha chip");
+
+    let picture = h.app.monitor.as_ref().expect("the Program monitor rendered a frame").image.clone();
+    let [width, height] = picture.size;
+    let outside = picture.pixels[(height / 2) * width + 10];
+    let inside = picture.pixels[(height / 2) * width + 320];
+    assert_eq!(outside.to_srgba_unmultiplied()[3], 0, "the mask cuts the picture's alpha outside it");
+    assert_eq!(inside.to_srgba_unmultiplied()[3], 255, "the picture stays opaque inside the mask");
+
+    h.click(chip);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+
+    let matte = h.app.monitor.as_ref().expect("the monitor rendered a frame").image.clone();
+    assert_eq!(matte.pixels[(height / 2) * width + 10], egui::Color32::from_rgb(0, 0, 0), "the masked-out pixel is black");
+    assert_eq!(matte.pixels[(height / 2) * width + 320], egui::Color32::from_rgb(255, 255, 255), "the covered pixel is white");
+
+    h.click(chip);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let restored = h.app.monitor.as_ref().expect("the monitor rendered a frame").image.clone();
+    assert_eq!(restored.pixels[(height / 2) * width + 10].to_srgba_unmultiplied()[3], 0, "the picture comes back after the matte");
+}
