@@ -3548,3 +3548,48 @@ fn dragging_a_mask_tangent_handle_moves_the_curve_and_undoes() {
     h.press(Key::Z, command(false));
     assert_eq!(mask_vertices(&mut h, clip, effect, mask), before, "one Ctrl+Z restores both tangents");
 }
+
+#[test]
+fn rounding_a_mask_corner_fillets_the_rectangle_and_undoes() {
+    let (mut h, _item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.execute("effects.apply", serde_json::json!({"clips": [clip.0], "effect": "opacity"})).expect("a video effect carries the mask");
+    let added = h
+        .app
+        .execute("masks.add", serde_json::json!({"clip": clip.0, "shape": "rectangle", "center": [640.0, 360.0], "size": [400.0, 300.0]}))
+        .expect("a rectangle mask is created");
+    let effect = added["effect"].as_u64().expect("the mask names its effect") as usize;
+    let mask = added["mask"].as_u64().expect("the mask names its index") as usize;
+    let rectangle = mask_points(&mut h, clip, effect, mask);
+
+    h.app.workspace = crate::app::Workspace::Masking;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let radius = egui::Id::new("ff-mask-corner-radius");
+    let round = egui::Id::new("ff-mask-round");
+    assert!(h.rect_of(radius).is_some(), "the mask has a corner radius field");
+
+    h.focus(radius);
+    h.retype("24");
+    h.context.memory_mut(|memory| memory.surrender_focus(radius));
+    h.frame(Vec::new());
+    h.click(round);
+    let rounded = mask_points(&mut h, clip, effect, mask);
+    assert_eq!(rounded.len(), 8, "each of the four corners becomes two fillet points (status {:?})", h.app.status);
+    assert_eq!(h.app.status, "4 corners rounded", "the status counts the fillets");
+    assert!(!rounded.contains(&rectangle[0]), "the sharp corner is gone");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "one Ctrl+Z restores the rectangle");
+
+    // Zero is not a radius, so it is refused here and the path stays put.
+    h.frame(Vec::new());
+    h.focus(radius);
+    h.retype("0");
+    h.context.memory_mut(|memory| memory.surrender_focus(radius));
+    h.frame(Vec::new());
+    h.click(round);
+    assert_eq!(mask_points(&mut h, clip, effect, mask), rectangle, "a zero radius is refused unchanged");
+    assert!(h.app.status.contains("above zero"), "the status names the radius rule (status {:?})", h.app.status);
+}
