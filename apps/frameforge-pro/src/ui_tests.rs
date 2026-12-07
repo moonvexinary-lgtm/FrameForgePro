@@ -3782,3 +3782,49 @@ fn the_effects_panel_edits_a_point_parameter() {
     h.press(Key::Z, command(false));
     assert_eq!(center(&h), None, "one Ctrl+Z removes the written point");
 }
+
+#[test]
+fn the_effects_panel_keys_a_point_parameter() {
+    let (mut h, item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    // Twirl's centre starts unset; the stopwatch seeds the track from the
+    // effect's default (0.5, 0.5).
+    {
+        let composition = h.app.compositions.entry(item).or_default();
+        composition.effects.push(frameforge_bridge::EffectLink { effect: "ec.distort.twirl".to_string(), enabled: true, params: Default::default() });
+    }
+    let keys = |h: &Harness| -> Vec<(i64, (f64, f64))> {
+        h.app
+            .compositions
+            .get(&item)
+            .and_then(|c| c.effects.first())
+            .and_then(|l| l.params.get("center"))
+            .map(|p| p.keyframes.iter().filter_map(|k| k.value.as_vec2().map(|v| (k.time.0, (v.x, v.y)))).collect())
+            .unwrap_or_default()
+    };
+    h.app.selected_effect = Some(0);
+    h.app.workspace = crate::app::Workspace::Effects;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert!(keys(&h).is_empty(), "the fixture has no keys yet");
+    assert!(h.rect_of(egui::Id::new("ff-fx-key-center")).is_some(), "the point parameter has a stopwatch");
+
+    h.app.playhead = Tick::ZERO;
+    h.frame(Vec::new());
+    h.click(egui::Id::new("ff-fx-key-center"));
+    assert_eq!(keys(&h), vec![(0, (0.5, 0.5))], "the stopwatch keys the default centre at 0 s (status {:?})", h.app.status);
+
+    h.app.playhead = Tick(2 * TICKS_PER_SECOND);
+    h.frame(Vec::new());
+    h.focus(egui::Id::new("ff-fx-point-x-center"));
+    h.retype("0.25");
+    h.focus(egui::Id::new("ff-fx-point-y-center"));
+    h.retype("0.75");
+    h.click(egui::Id::new("ff-fx-point-set-center"));
+    let two = Tick(2 * TICKS_PER_SECOND).0;
+    assert_eq!(keys(&h), vec![(0, (0.5, 0.5)), (two, (0.25, 0.75))], "Set writes the key at the playhead");
+
+    h.press(Key::Z, command(false));
+    assert_eq!(keys(&h), vec![(0, (0.5, 0.5))], "one Ctrl+Z removes only the second key");
+}
