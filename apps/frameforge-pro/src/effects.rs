@@ -292,28 +292,86 @@ fn edit_point(app: &mut App, item: ItemId, effect: usize, param: &frameforge_bri
             (x_text, y_text, set)
         })
         .inner;
-    if !set {
-        return;
-    }
-    let (Some(x), Some(y)) = (crate::color::parse_coordinate(&x_text), crate::color::parse_coordinate(&y_text)) else {
-        app.status = "A point is two finite numbers, e.g. 0.25 and 0.75".to_string();
-        return;
-    };
-    for (suffix, value) in [("x", x), ("y", y)] {
-        let canonical = text(value);
-        let draft = app.effect_drafts.row(effect, &format!("{}.{suffix}", param.id), &canonical);
-        draft.loaded = canonical.clone();
-        draft.text = canonical;
-    }
-    if let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect)) {
-        let entry = link.params.entry(param.id.clone()).or_insert_with(|| Param::new(ParamValue::Vec2(Vec2::new(x, y))));
-        if entry.is_animated() {
-            entry.put_keyframe(key_time, ParamValue::Vec2(Vec2::new(x, y)));
-        } else {
-            entry.value = ParamValue::Vec2(Vec2::new(x, y));
+    if set {
+        match (crate::color::parse_coordinate(&x_text), crate::color::parse_coordinate(&y_text)) {
+            (Some(x), Some(y)) => {
+                for (suffix, value) in [("x", x), ("y", y)] {
+                    let canonical = text(value);
+                    let draft = app.effect_drafts.row(effect, &format!("{}.{suffix}", param.id), &canonical);
+                    draft.loaded = canonical.clone();
+                    draft.text = canonical;
+                }
+                if let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect)) {
+                    let entry = link.params.entry(param.id.clone()).or_insert_with(|| Param::new(ParamValue::Vec2(Vec2::new(x, y))));
+                    if entry.is_animated() {
+                        entry.put_keyframe(key_time, ParamValue::Vec2(Vec2::new(x, y)));
+                    } else {
+                        entry.value = ParamValue::Vec2(Vec2::new(x, y));
+                    }
+                }
+                app.mark_dirty();
+            }
+            _ => app.status = "A point is two finite numbers, e.g. 0.25 and 0.75".to_string(),
         }
     }
-    app.mark_dirty();
+
+    // Keyframing: the stopwatch seeds a track from the value at the playhead;
+    // once the row is animated, Set writes a key there. The keys list spells a
+    // point as x,y at two decimals, like the Color panel's Vec2 key chips.
+    let animated = app.compositions.get(&item).and_then(|c| c.effects.get(effect)).and_then(|l| l.params.get(&param.id)).is_some_and(|p| p.is_animated());
+    ui.horizontal(|ui| {
+        let mut touched = false;
+        if crate::ui::glyph_button(
+            ui,
+            &format!("ff-fx-key-{}", param.id),
+            "◆+",
+            &format!("Add keyframe at the playhead (media time {:.2}s)", key_time.seconds()),
+        )
+        .clicked()
+            && let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect))
+        {
+            let entry = link.params.entry(param.id.clone()).or_insert_with(|| Param::new(ParamValue::Vec2(Vec2::new(current.0, current.1))));
+            entry.put_keyframe(key_time, ParamValue::Vec2(Vec2::new(current.0, current.1)));
+            touched = true;
+        }
+        if animated {
+            let keys: Vec<(filmcraft_time::Tick, (f64, f64))> = app
+                .compositions
+                .get(&item)
+                .and_then(|c| c.effects.get(effect))
+                .and_then(|l| l.params.get(&param.id))
+                .map(|p| p.keyframes.iter().filter_map(|k| k.value.as_vec2().map(|v| (k.time, (v.x, v.y)))).collect())
+                .unwrap_or_default();
+            ui.label(format!("{} key{}: ", keys.len(), if keys.len() == 1 { "" } else { "s" }));
+            for (t, (x, y)) in keys {
+                if crate::ui::chip_button(
+                    ui,
+                    &format!("ff-fx-key-del-{}-{}", param.id, t.0),
+                    &format!("×{x:.2},{y:.2}@{:.2}s", t.seconds()),
+                    "Delete this keyframe",
+                )
+                .clicked()
+                    && let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect))
+                    && let Some(p) = link.params.get_mut(&param.id)
+                {
+                    p.remove_keyframe_at(t);
+                    touched = true;
+                }
+            }
+            if crate::ui::chip_button(ui, &format!("ff-fx-key-clear-{}", param.id), "clear", "Remove all keys of this parameter").clicked()
+                && let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect))
+                && let Some(p) = link.params.get_mut(&param.id)
+            {
+                let hold = p.value_at(key_time);
+                p.value = hold;
+                p.keyframes.clear();
+                touched = true;
+            }
+        }
+        if touched {
+            app.mark_dirty();
+        }
+    });
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
