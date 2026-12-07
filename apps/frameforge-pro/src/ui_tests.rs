@@ -3828,3 +3828,33 @@ fn the_effects_panel_keys_a_point_parameter() {
     h.press(Key::Z, command(false));
     assert_eq!(keys(&h), vec![(0, (0.5, 0.5))], "one Ctrl+Z removes only the second key");
 }
+
+#[test]
+fn the_effects_catalog_filters_by_name_id_and_category() {
+    let (mut h, item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.workspace = crate::app::Workspace::Effects;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let field = egui::Id::new("ff-fx-search");
+    assert!(h.rect_of(field).is_some(), "the catalog has a search field");
+    let twirl = egui::Id::new("ff-fx-add-ec.distort.twirl");
+    let lumetri = egui::Id::new("ff-fx-add-ec.color.lumetri");
+    let gaussian = egui::Id::new("ff-fx-add-ec.blur.gaussian");
+
+    h.focus(field);
+    h.retype("twirl");
+    assert!(h.rect_of(twirl).is_some(), "Twirl matches its name");
+    assert!(h.rect_of(lumetri).is_none(), "an unrelated effect is filtered out");
+
+    h.retype("blur & sharpen");
+    assert!(h.rect_of(gaussian).is_some(), "Gaussian Blur matches its category");
+    assert!(h.rect_of(twirl).is_none(), "Twirl is filtered out");
+
+    h.retype("ec.distort.twirl");
+    assert!(h.rect_of(twirl).is_some(), "the effect id matches");
+    h.click(twirl);
+    let last = h.app.compositions.get(&item).and_then(|c| c.effects.last()).map(|l| l.effect.clone());
+    assert_eq!(last.as_deref(), Some("ec.distort.twirl"), "the matching row adds the effect (status {:?})", h.app.status);
+}
