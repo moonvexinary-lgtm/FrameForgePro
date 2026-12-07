@@ -602,6 +602,30 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T79 - key a point parameter from the Effects panel (CI-verified, run 47750599022)
+
+The Effects workspace's point row could write a pair but had no stopwatch, so a
+point could only be animated from the Color panel - even though the scalar
+rows in the same panel key at the playhead. The point row now carries the same
+key editor: a stopwatch (`ff-fx-key-{id}`) seeds a track from the value at the
+playhead, a Set on an animated row writes a key at the playhead, and the key
+list (`ff-fx-key-del-{id}-{t}`, `ff-fx-key-clear-{id}`) spells each point as
+`x,y` at two decimals and deletes or clears keys. Each click is one undo step
+through the panel's per-gesture snapshot.
+
+- **Test**: `ui_tests::the_effects_panel_keys_a_point_parameter` builds a
+  composition with Twirl, clicks the `center` stopwatch at 0 s (the default
+  centre is keyed), moves the playhead to 2 s, retypes 0.25 and 0.75, clicks
+  Set (a second key holds the pair), and checks one Ctrl+Z removes only that
+  key.
+- **History**: red `38b2e0f` failed on exactly that (run 47748080836: 209
+  passed, 1 failed - the point parameter had no stopwatch); green `44124fb`.
+- **Limits**: the key list shows and deletes keys; it does not edit a key's
+  value in place (move the playhead and Set) and has no interpolation menu.
+  Text rows still have no stopwatch.
+- **CI**: run 47750599022 - fmt, clippy `-D warnings`, check, **210 tests**,
+  release build and the binary self-test.
+
 ## T78 - edit a point parameter in the Effects panel (CI-verified, run 47576529995)
 
 The Effects workspace still showed point parameters as "not editable in the
@@ -3418,6 +3442,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T79 | The Effects workspace keys point parameters: the point row gains the scalar rows' stopwatch (`ff-fx-key-{id}`), a Set on an animated row writes a key at the playhead, and the key list spells a point as `x,y` at two decimals with delete and clear; a UI test keys Twirl's centre at 0 s and 2 s and undoes the second key | CI-verified, run 47750599022 |
 | T78 | The Effects workspace edits point parameters: every `EffectParamUi::Point` row gets x and y fields (`ff-fx-point-x/y-{id}`) and a `Set` chip (`ff-fx-point-set-{id}`) that writes the project's `Vec2`, with `filmcraft-geom` and the shared `color::parse_coordinate`; a UI test writes Twirl's centre and undoes it | CI-verified, run 47576529995 |
 | T77 | The Effects workspace edits text parameters: every `EffectParamUi::Text` row gets a field and a `Set` chip (`ff-fx-text-{id}`, `ff-fx-text-set-{id}`) backed by `App::effect_drafts`, writing the string with a key at the playhead when the parameter is animated; a UI test writes Lumetri Color's Input LUT File and undoes it | CI-verified, run 47571393869 |
 | T76 | The program monitor's header has an `Alpha` chip (`ff-monitor-alpha`) that swaps the picture for the frame's coverage as an opaque greyscale matte - white where opaque, black where cut out - through `pixels::alpha_image`; it is session state with no undo step, and the monitor's cache keys on it so toggling re-renders the same frame; a UI test masks the left of a clip, checks the picture's alpha, the matte's black and white pixels, and the picture returning | CI-verified, run 47565963168 |
