@@ -602,6 +602,32 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T82 - bypass and remove an effect in the Effects chain (CI-verified, run 47979757357)
+
+The chain's enable checkbox and remove button were anonymous widgets with
+automatic ids, so the bypass path the renderer already obeys
+(`EffectLink::enabled`) could not be driven by a test, and the row's controls
+could not be found at all. The enable checkbox now has
+`ff-fx-enabled-{index}` (`ui::check_button`), toggles the document's
+`enabled` field and reports `Effect enabled` or `Effect disabled`; the remove
+button has `ff-fx-remove-{index}` (`ui::glyph_button`, `✕`) and keeps the
+existing `Effect removed` status. Each click is one undo step through the
+panel's per-gesture snapshot.
+
+- **Test**: `ui_tests::the_effects_chain_bypasses_and_removes_an_effect` builds
+  two Gaussian blurs whose `radius` tells them apart, clicks the first
+  effect's enable chip off and on (checking the document's `enabled` field and
+  the statuses), removes the second entry with its remove chip, and checks one
+  Ctrl+Z restores it.
+- **History**: red `9f8e45b` failed on exactly that (run 47977090932:
+  212 passed, 1 failed - the chain had no enable chip); green `e14a811`.
+- **Limits**: removing has no confirmation; the enable chip bypasses the
+  effect in the chain, which `ComposedSource` already honours, but no
+  frame-identical render test asserts the bypass yet (the parity row's
+  completion criterion).
+- **CI**: run 47979757357 - fmt, clippy `-D warnings`, check, **213 tests**,
+  release build and the binary self-test.
+
 ## T81 - edit a file parameter in the Effects panel (CI-verified, run 47973694907)
 
 File parameters still showed "not editable in the shell yet", so Apply Color
@@ -3490,6 +3516,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T82 | The Effects chain's bypass and remove controls get stable ids (`ff-fx-enabled-{index}`, `ff-fx-remove-{index}`) and statuses; a UI test bypasses the first of two blurs and re-enables it, removes the second, and undoes the removal | CI-verified, run 47979757357 |
 | T81 | The Effects workspace edits file parameters: every `EffectParamUi::File` row gets a path field (`ff-fx-file-{id}`) and a `Set` chip (`ff-fx-file-set-{id}`) whose hint names the accepted extensions, writing the trimmed string as the project's `Text` (a key at the playhead when animated) and reporting the written path; a UI test gives Apply Color LUT's `lut` looks/teal.cube and undoes it | CI-verified, run 47973694907 |
 | T80 | The Effects workspace's catalog search matches a category as well as a name and an id, and every row is a chip with the id `ff-fx-add-{effect id}`; a UI test filters to Twirl by name and by id, filters to Gaussian Blur by "Blur & Sharpen", and clicks Twirl's chip to add it | CI-verified, run 47966411358 |
 | T79 | The Effects workspace keys point parameters: the point row gains the scalar rows' stopwatch (`ff-fx-key-{id}`), a Set on an animated row writes a key at the playhead, and the key list spells a point as `x,y` at two decimals with delete and clear; a UI test keys Twirl's centre at 0 s and 2 s and undoes the second key | CI-verified, run 47750599022 |
