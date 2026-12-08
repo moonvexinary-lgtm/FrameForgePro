@@ -256,6 +256,64 @@ fn edit_text(app: &mut App, item: ItemId, effect: usize, param: &frameforge_brid
     }
 }
 
+/// A file parameter (`EffectValue::Str` with accepted extensions): the text
+/// row's field and Set, with the extensions in the hint so a path can be typed
+/// without a native dialog. An animated parameter gains a key at the playhead.
+fn edit_file(
+    app: &mut App,
+    item: ItemId,
+    effect: usize,
+    param: &frameforge_bridge::ParamInfo,
+    filters: &[String],
+    key_time: filmcraft_time::Tick,
+    ui: &mut egui::Ui,
+) {
+    let current = app
+        .compositions
+        .get(&item)
+        .and_then(|c| c.effects.get(effect))
+        .and_then(|l| l.params.get(&param.id))
+        .and_then(|p| match p.value_at(key_time) {
+            ParamValue::Text(text) => Some(text),
+            _ => None,
+        })
+        .or(match &param.default {
+            EffectValue::Str(text) => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let draft = app.effect_drafts.row(effect, &param.id, &current);
+    let hint = if filters.is_empty() {
+        "A file path".to_string()
+    } else {
+        let extensions: Vec<String> = filters.iter().map(|filter| format!(".{filter}")).collect();
+        format!("A path to a {} file", extensions.join(" or "))
+    };
+    let mut set = false;
+    ui.horizontal(|ui| {
+        ui.label(&param.name);
+        ui.add(egui::TextEdit::singleline(&mut draft.text).id(egui::Id::new(format!("ff-fx-file-{}", param.id))).desired_width(140.0).hint_text(hint));
+        if crate::ui::chip_button(ui, &format!("ff-fx-file-set-{}", param.id), "Set", "Write this path to the parameter").clicked() {
+            set = true;
+        }
+    });
+    if set {
+        let text = draft.text.trim().to_string();
+        draft.text = text.clone();
+        draft.loaded = text.clone();
+        if let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(effect)) {
+            let entry = link.params.entry(param.id.clone()).or_insert_with(|| Param::new(ParamValue::Text(text.clone())));
+            if entry.is_animated() {
+                entry.put_keyframe(key_time, ParamValue::Text(text.clone()));
+            } else {
+                entry.value = ParamValue::Text(text.clone());
+            }
+        }
+        app.mark_dirty();
+        app.status = if text.is_empty() { format!("{} cleared", param.name) } else { format!("{} set to {text}", param.name) };
+    }
+}
+
 /// A point parameter (`EffectValue::Vec2`): an x and a y field and a `Set`
 /// chip, the same two-field shape the Color workspace's point rows use. The
 /// pair is written as the project's `Vec2`; a coordinate that is not a finite
@@ -636,6 +694,7 @@ fn parameters(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: ItemId) 
                     EffectParamUi::Popup { .. } => edit_choice(app, item, effect, param, ui),
                     EffectParamUi::Color => edit_color(app, item, effect, param, ui),
                     EffectParamUi::Text => edit_text(app, item, effect, param, key_time, ui),
+                    EffectParamUi::File { filters } => edit_file(app, item, effect, param, filters, key_time, ui),
                     EffectParamUi::Point => edit_point(app, item, effect, param, key_time, ui),
                     EffectParamUi::Number | EffectParamUi::Slider { .. } | EffectParamUi::Percent | EffectParamUi::Angle | EffectParamUi::Pixels => {
                         edit_scalar(app, item, effect, param, key_time, ui)
