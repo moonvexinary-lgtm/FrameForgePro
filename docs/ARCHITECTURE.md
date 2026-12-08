@@ -602,6 +602,30 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T85 - edit audio and the range in the Export panel (CI-verified, run 48084058988)
+
+The Export workspace's include-audio switch and its two range rows were
+anonymous widgets: no test could drive them, and the panel had no UI coverage
+even though those settings reach the exporter. The switch is now
+`ui::check_button` with the id `ff-export-audio`, toggling
+`export.include_audio` and clearing the chosen preset; the range rows keep
+egui's own radios and clicks, with a hover-sense interaction over each rect
+from which tests read `ff-export-range-entire` and `ff-export-range-in-out`;
+the In/Out row stays disabled until the sequence has a mark.
+
+- **Test**: `ui_tests::the_export_panel_edits_audio_and_the_range` opens the
+  Export workspace, clicks the audio switch off and on (the first click clears
+  `preset_index`), marks In and Out, chooses the In/Out range and returns to the
+  whole sequence.
+- **History**: red `628105e` failed on exactly that (run 48078796285:
+  215 passed, 1 failed - the panel had no include-audio switch with that id); green
+  `38feeaa`.
+- **Limits**: the test drives the panel's settings, not the queue: the threaded
+  `begin_next`/`poll` hand-off is still code-inspected rather than exercised
+  through the frame loop, and the output-path field and Browse are untouched.
+- **CI**: run 48084058988 - fmt, clippy `-D warnings`, check, **216 tests**,
+  release build and the binary self-test.
+
 ## T84 - pick a media item in the Effects workspace (CI-verified, run 47996067544)
 
 With nothing selected in the timeline, the Effects workspace lists the
@@ -3561,6 +3585,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T85 | The Export panel's include-audio switch gets `ff-export-audio` and its range rows `ff-export-range-entire`/`ff-export-range-in-out`; a UI test toggles audio (clearing the preset), marks In/Out, chooses the in/out range and returns to the whole sequence | CI-verified, run 48084058988 |
 | T84 | With nothing selected, the Effects workspace's media-item rows carry `ff-fx-pick-{item id}` ids; a UI test deselects the clip, picks the fixture item by hand and checks the catalog is laid out for it | CI-verified, run 47996067544 |
 | T83 | The workspace tab strip registers a stable id per tab (`ff-ws-{label}`) over the painted button; a UI test switches from Edit to Effects, checks the catalog is laid out and the clip selection and playhead survived, then switches back and checks the timeline is laid out again | CI-verified, run 47988829837 |
 | T82 | The Effects chain's bypass and remove controls get stable ids (`ff-fx-enabled-{index}`, `ff-fx-remove-{index}`) and statuses; a UI test bypasses the first of two blurs and re-enables it, removes the second, and undoes the removal | CI-verified, run 47979757357 |
