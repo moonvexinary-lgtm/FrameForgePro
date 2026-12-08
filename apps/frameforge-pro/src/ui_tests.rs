@@ -3897,3 +3897,55 @@ fn the_effects_panel_edits_a_file_parameter() {
     h.press(Key::Z, command(false));
     assert_eq!(lut(&h), None, "one Ctrl+Z removes the written path");
 }
+
+#[test]
+fn the_effects_chain_bypasses_and_removes_an_effect() {
+    let (mut h, item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    // Two blurs whose `radius` tells them apart, so the chain's contents are
+    // read from the parameters rather than two identical display names.
+    {
+        let composition = h.app.compositions.entry(item).or_default();
+        for radius in [1.0, 2.0] {
+            let mut link = frameforge_bridge::EffectLink { effect: "ec.blur.gaussian".to_string(), enabled: true, params: Default::default() };
+            link.params.insert("radius".to_string(), filmcraft_project::keyframe::Param::new(filmcraft_project::keyframe::ParamValue::Float(radius)));
+            composition.effects.push(link);
+        }
+    }
+    let chain = |h: &Harness| -> Vec<(f64, bool)> {
+        h.app
+            .compositions
+            .get(&item)
+            .map(|c| c.effects.iter().filter_map(|l| Some((l.params.get("radius")?.value.as_f64()?, l.enabled))).collect())
+            .unwrap_or_default()
+    };
+    h.app.workspace = crate::app::Workspace::Effects;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let enable = egui::Id::new("ff-fx-enabled-0");
+    let remove = egui::Id::new("ff-fx-remove-1");
+    assert!(h.rect_of(enable).is_some(), "the chain has an enable chip");
+    assert!(h.rect_of(remove).is_some(), "the chain has a remove chip");
+    assert_eq!(chain(&h), vec![(1.0, true), (2.0, true)], "the fixture chain starts enabled");
+
+    h.click(enable);
+    assert_eq!(chain(&h), vec![(1.0, false), (2.0, true)], "the chip bypasses the first effect (status {:?})", h.app.status);
+    assert_eq!(h.app.status, "Effect disabled");
+    h.click(enable);
+    assert_eq!(chain(&h), vec![(1.0, true), (2.0, true)], "a second click enables it again");
+    assert_eq!(h.app.status, "Effect enabled");
+    h.press(Key::Z, command(false));
+    h.press(Key::Z, command(false));
+
+    // A history jump drops the clip selection, so select it again before the
+    // chain can be shown.
+    h.app.selection = Some(clip);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    h.click(remove);
+    assert_eq!(chain(&h), vec![(1.0, true)], "the chip removed the second effect (status {:?})", h.app.status);
+    assert_eq!(h.app.status, "Effect removed");
+    h.press(Key::Z, command(false));
+    assert_eq!(chain(&h), vec![(1.0, true), (2.0, true)], "one Ctrl+Z restores the removed effect");
+}
