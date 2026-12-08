@@ -245,7 +245,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                     app.export.preset_index = None;
                 }
             });
-            if ui.checkbox(&mut app.export.include_audio, "Include audio").changed() {
+            if crate::ui::check_button(ui, "ff-export-audio", app.export.include_audio, "Include audio", "Mux the sequence's audio into the file").clicked() {
+                app.export.include_audio = !app.export.include_audio;
                 app.export.preset_index = None;
             }
 
@@ -254,9 +255,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
             if !has_marks && app.export.range == ExportRange::InOut {
                 app.export.range = ExportRange::EntireSequence;
             }
-            ui.radio_value(&mut app.export.range, ExportRange::EntireSequence, "Entire sequence");
-            ui.add_enabled(has_marks, egui::RadioButton::new(app.export.range == ExportRange::InOut, "In / Out marks"))
+            // The radios keep their own painting and clicks; a hover-sense
+            // interaction over each rect gives tests a stable name for the row.
+            let whole = ui.add(egui::RadioButton::new(app.export.range == ExportRange::EntireSequence, "Entire sequence"));
+            ui.interact(whole.rect, egui::Id::new("ff-export-range-entire"), egui::Sense::hover());
+            if whole.clicked() {
+                app.export.range = ExportRange::EntireSequence;
+            }
+            let in_out = ui
+                .add_enabled(has_marks, egui::RadioButton::new(app.export.range == ExportRange::InOut, "In / Out marks"))
                 .on_disabled_hover_text("Set an In and an Out on the timeline first");
+            ui.interact(in_out.rect, egui::Id::new("ff-export-range-in-out"), egui::Sense::hover());
+            if in_out.clicked() {
+                app.export.range = ExportRange::InOut;
+            }
 
             crate::ui::section(ui, "OUTPUT");
             ui.horizontal(|ui| {
