@@ -3949,3 +3949,36 @@ fn the_effects_chain_bypasses_and_removes_an_effect() {
     h.press(Key::Z, command(false));
     assert_eq!(chain(&h), vec![(1.0, true), (2.0, true)], "one Ctrl+Z restores the removed effect");
 }
+
+#[test]
+fn the_workspace_tabs_switch_layouts_and_keep_the_project_state() {
+    let (mut h, _) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    h.app.playhead = Tick(3 * TICKS_PER_SECOND);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert!(h.app.workspace == crate::app::Workspace::Edit, "the app starts in the Edit workspace");
+    let timeline = egui::Id::new("ff-timeline-body");
+    assert!(h.rect_of(timeline).is_some(), "the Edit workspace lays out its timeline");
+    let catalog = egui::Id::new("ff-fx-search");
+    assert!(h.rect_of(catalog).is_none(), "the Effects catalog is not laid out yet");
+
+    let effects = egui::Id::new("ff-ws-effects");
+    assert!(h.rect_of(effects).is_some(), "the tab strip has an Effects tab");
+    h.click(effects);
+    h.frame(Vec::new());
+    assert!(h.app.workspace == crate::app::Workspace::Effects, "the Effects tab switches the workspace");
+    assert!(h.rect_of(catalog).is_some(), "the Effects workspace lays out its catalog");
+    assert_eq!(h.app.selection, Some(clip), "switching keeps the clip selection");
+    assert_eq!(h.app.playhead, Tick(3 * TICKS_PER_SECOND), "switching keeps the playhead");
+
+    let editing = egui::Id::new("ff-ws-editing");
+    assert!(h.rect_of(editing).is_some(), "the tab strip has an Editing tab");
+    h.click(editing);
+    h.frame(Vec::new());
+    assert!(h.app.workspace == crate::app::Workspace::Edit, "the Editing tab switches back");
+    assert!(h.rect_of(timeline).is_some(), "the Edit workspace lays out its timeline again");
+    assert_eq!(h.app.selection, Some(clip), "the clip is still selected after the round trip");
+    assert_eq!(h.app.playhead, Tick(3 * TICKS_PER_SECOND), "the playhead is still where it was");
+}
