@@ -505,18 +505,25 @@ fn effect_list(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: ItemId)
     }
 
     crate::ui::section(&mut panel, "ADD EFFECT");
-    panel.add(egui::TextEdit::singleline(&mut app.effect_search).hint_text("Search the effect catalog…"));
+    panel.add(egui::TextEdit::singleline(&mut app.effect_search).id(egui::Id::new("ff-fx-search")).hint_text("Search the effect catalog…"));
     let needle = app.effect_search.to_lowercase();
     egui::ScrollArea::vertical().show(&mut panel, |ui| {
         for entry in frameforge_bridge::catalog() {
             if entry.engine != "effectcraft" {
                 continue;
             }
-            if !needle.is_empty() && !entry.name.to_lowercase().contains(&needle) && !entry.id.to_lowercase().contains(&needle) {
+            // The field matches a name, an id or a category ("Blur & Sharpen"),
+            // so the catalog can be browsed by the grouping the list shows.
+            if !needle.is_empty()
+                && !entry.name.to_lowercase().contains(&needle)
+                && !entry.id.to_lowercase().contains(&needle)
+                && !entry.category.to_lowercase().contains(&needle)
+            {
                 continue;
             }
             let label = format!("{} · {}", entry.category, entry.name);
-            if ui.small_button(&label).on_hover_text(format!("id {}", entry.id)).clicked() {
+            let tooltip = format!("Add {} (id {})", entry.name, entry.id);
+            if crate::ui::chip_button(ui, &format!("ff-fx-add-{}", entry.id), &label, &tooltip).clicked() {
                 let composition = app.compositions.entry(item).or_default();
                 let index = composition.effects.len();
                 composition.effects.push(frameforge_bridge::EffectLink { effect: entry.id.clone(), enabled: true, params: HashMap::new() });

@@ -3845,14 +3845,17 @@ fn the_effects_catalog_filters_by_name_id_and_category() {
 
     h.focus(field);
     h.retype("twirl");
+    h.frame(Vec::new());
     assert!(h.rect_of(twirl).is_some(), "Twirl matches its name");
     assert!(h.rect_of(lumetri).is_none(), "an unrelated effect is filtered out");
 
     h.retype("blur & sharpen");
+    h.frame(Vec::new());
     assert!(h.rect_of(gaussian).is_some(), "Gaussian Blur matches its category");
     assert!(h.rect_of(twirl).is_none(), "Twirl is filtered out");
 
     h.retype("ec.distort.twirl");
+    h.frame(Vec::new());
     assert!(h.rect_of(twirl).is_some(), "the effect id matches");
     h.click(twirl);
     let last = h.app.compositions.get(&item).and_then(|c| c.effects.last()).map(|l| l.effect.clone());
