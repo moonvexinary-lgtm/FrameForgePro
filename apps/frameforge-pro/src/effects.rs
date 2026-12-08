@@ -504,11 +504,15 @@ fn effect_list(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: ItemId)
         let selected = app.selected_effect == Some(index);
         panel.horizontal(|ui| {
             let mut toggle = enabled;
-            if ui.checkbox(&mut toggle, "").changed() {
+            if crate::ui::check_button(ui, &format!("ff-fx-enabled-{index}"), toggle, "", "Enable or bypass this effect").clicked() {
+                toggle = !toggle;
+            }
+            if toggle != enabled {
                 if let Some(link) = app.compositions.get_mut(&item).and_then(|c| c.effects.get_mut(index)) {
                     link.enabled = toggle;
                 }
                 app.mark_dirty();
+                app.status = if toggle { "Effect enabled" } else { "Effect disabled" }.to_string();
             }
             if ui.selectable_label(selected, &name).clicked() {
                 app.selected_effect = Some(index);
@@ -524,7 +528,7 @@ fn effect_list(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: ItemId)
             if crate::ui::glyph_button(ui, &format!("ff-fx-duplicate-{index}"), "⧉", "Duplicate this effect below itself").clicked() {
                 to_duplicate = Some(index);
             }
-            if ui.small_button("✕").clicked() {
+            if crate::ui::glyph_button(ui, &format!("ff-fx-remove-{index}"), "✕", "Remove this effect").clicked() {
                 to_remove = Some(index);
             }
         });
