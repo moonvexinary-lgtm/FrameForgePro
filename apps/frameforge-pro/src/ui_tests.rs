@@ -3982,3 +3982,23 @@ fn the_workspace_tabs_switch_layouts_and_keep_the_project_state() {
     assert_eq!(h.app.selection, Some(clip), "the clip is still selected after the round trip");
     assert_eq!(h.app.playhead, Tick(3 * TICKS_PER_SECOND), "the playhead is still where it was");
 }
+
+#[test]
+fn the_effects_workspace_picks_a_media_item_by_hand() {
+    let (mut h, item) = seeded();
+    // Nothing selected in the timeline: the workspace asks which item to edit.
+    h.app.selection = None;
+    h.app.effects_item = None;
+    h.app.workspace = crate::app::Workspace::Effects;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let catalog = egui::Id::new("ff-fx-search");
+    assert!(h.rect_of(catalog).is_none(), "no chain is shown before an item is picked");
+    let pick = egui::Id::new(format!("ff-fx-pick-{}", item.0));
+    assert!(h.rect_of(pick).is_some(), "the picker lists the media item");
+    h.click(pick);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert!(h.app.effects_item == Some(item), "the row picks the item");
+    assert!(h.rect_of(catalog).is_some(), "the picked item's chain shows the catalog");
+}
