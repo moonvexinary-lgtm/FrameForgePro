@@ -602,6 +602,28 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T80 - filter the effect catalog by category (CI-verified, run 47966411358)
+
+The Effects workspace's catalog search matched only an effect's name and id, so
+typing "Blur & Sharpen" hid every blur, and the rows had no stable ids, so no
+test could click a named effect. The search field (`ff-fx-search`) now also
+matches the category, and each row is a chip with the id
+`ff-fx-add-{effect id}` whose tooltip carries the name and id.
+
+- **Test**: `ui_tests::the_effects_catalog_filters_by_name_id_and_category`
+  searches "twirl" (Twirl stays, Lumetri goes), "blur & sharpen" (Gaussian
+  Blur stays, Twirl goes) and "ec.distort.twirl" (the id matches), then clicks
+  Twirl's chip and expects `ec.distort.twirl` at the end of the composition's
+  effect list.
+- **History**: red `03684c1` failed on exactly that (run 47752610505:
+  210 passed, 1 failed - the catalog had no search field with that id); green
+  `b2331a2`.
+- **Limits**: the browser still lists only the `effectcraft` engine (the other
+  engine is filtered out), so the parity target of both engines in one browser
+  is not met; the field matches substrings, not fuzzy terms.
+- **CI**: run 47966411358 - fmt, clippy `-D warnings`, check, **211 tests**,
+  release build and the binary self-test.
+
 ## T79 - key a point parameter from the Effects panel (CI-verified, run 47750599022)
 
 The Effects workspace's point row could write a pair but had no stopwatch, so a
@@ -3442,6 +3464,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T80 | The Effects workspace's catalog search matches a category as well as a name and an id, and every row is a chip with the id `ff-fx-add-{effect id}`; a UI test filters to Twirl by name and by id, filters to Gaussian Blur by "Blur & Sharpen", and clicks Twirl's chip to add it | CI-verified, run 47966411358 |
 | T79 | The Effects workspace keys point parameters: the point row gains the scalar rows' stopwatch (`ff-fx-key-{id}`), a Set on an animated row writes a key at the playhead, and the key list spells a point as `x,y` at two decimals with delete and clear; a UI test keys Twirl's centre at 0 s and 2 s and undoes the second key | CI-verified, run 47750599022 |
 | T78 | The Effects workspace edits point parameters: every `EffectParamUi::Point` row gets x and y fields (`ff-fx-point-x/y-{id}`) and a `Set` chip (`ff-fx-point-set-{id}`) that writes the project's `Vec2`, with `filmcraft-geom` and the shared `color::parse_coordinate`; a UI test writes Twirl's centre and undoes it | CI-verified, run 47576529995 |
 | T77 | The Effects workspace edits text parameters: every `EffectParamUi::Text` row gets a field and a `Set` chip (`ff-fx-text-{id}`, `ff-fx-text-set-{id}`) backed by `App::effect_drafts`, writing the string with a key at the playhead when the parameter is animated; a UI test writes Lumetri Color's Input LUT File and undoes it | CI-verified, run 47571393869 |
