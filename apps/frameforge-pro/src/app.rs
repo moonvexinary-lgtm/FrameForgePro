@@ -1473,7 +1473,11 @@ impl App {
             let selected = self.workspace == workspace;
             let width = ui::text_width(&strip, workspace.label(), 11.0) + 22.0;
             let response = strip.add_sized([width, 30.0], egui::Button::new(ui::tab_label(workspace.label(), selected)).frame(false));
-            if response.clicked() {
+            // The tab paints as a button, then a stable-id interaction over the
+            // same rect gives tests a named target (the label is localised, so
+            // the id is the enum label's lowercase form).
+            let tab = strip.interact(response.rect, egui::Id::new(format!("ff-ws-{}", workspace.label().to_lowercase())), egui::Sense::click());
+            if response.clicked() || tab.clicked() {
                 self.workspace = workspace;
             }
             if selected {
