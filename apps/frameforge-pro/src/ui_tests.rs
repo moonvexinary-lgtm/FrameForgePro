@@ -4002,3 +4002,36 @@ fn the_effects_workspace_picks_a_media_item_by_hand() {
     assert!(h.app.effects_item == Some(item), "the row picks the item");
     assert!(h.rect_of(catalog).is_some(), "the picked item's chain shows the catalog");
 }
+
+#[test]
+fn the_export_panel_edits_audio_and_the_range() {
+    let (mut h, _) = seeded();
+    h.app.workspace = crate::app::Workspace::Export;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+
+    let audio = egui::Id::new("ff-export-audio");
+    assert!(h.rect_of(audio).is_some(), "the export panel has an include-audio switch");
+    assert!(h.app.export.include_audio, "include audio starts on");
+    h.app.export.preset_index = Some(0);
+    h.click(audio);
+    assert!(!h.app.export.include_audio, "the switch turns include audio off");
+    assert_eq!(h.app.export.preset_index, None, "editing audio clears the chosen preset");
+    h.click(audio);
+    assert!(h.app.export.include_audio, "a second click turns it back on");
+
+    let entire = egui::Id::new("ff-export-range-entire");
+    assert!(h.rect_of(entire).is_some(), "the panel lays out the whole-sequence range");
+    assert!(h.app.export.range == crate::export::ExportRange::EntireSequence, "the whole sequence starts chosen");
+
+    h.app.execute("markers.markIn", serde_json::json!({"time": 2 * TICKS_PER_SECOND})).expect("the in point is marked");
+    h.app.execute("markers.markOut", serde_json::json!({"time": 5 * TICKS_PER_SECOND})).expect("the out point is marked");
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let in_out = egui::Id::new("ff-export-range-in-out");
+    assert!(h.rect_of(in_out).is_some(), "with marks the panel lays out the in/out range");
+    h.click(in_out);
+    assert!(h.app.export.range == crate::export::ExportRange::InOut, "with marks the in/out range is chosen");
+    h.click(entire);
+    assert!(h.app.export.range == crate::export::ExportRange::EntireSequence, "the whole-sequence range is chosen again");
+}
