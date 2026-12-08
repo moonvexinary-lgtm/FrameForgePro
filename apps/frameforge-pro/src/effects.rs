@@ -453,7 +453,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                     continue;
                 }
                 let name = it.name.clone();
-                if ui.selectable_label(false, name).clicked() {
+                let row = ui.selectable_label(false, &name);
+                let pick = ui.interact(row.rect, egui::Id::new(format!("ff-fx-pick-{}", id.0)), egui::Sense::click());
+                if row.clicked() || pick.clicked() {
                     app.effects_item = Some(id);
                 }
             }
