@@ -3861,3 +3861,39 @@ fn the_effects_catalog_filters_by_name_id_and_category() {
     let last = h.app.compositions.get(&item).and_then(|c| c.effects.last()).map(|l| l.effect.clone());
     assert_eq!(last.as_deref(), Some("ec.distort.twirl"), "the matching row adds the effect (status {:?})", h.app.status);
 }
+
+#[test]
+fn the_effects_panel_edits_a_file_parameter() {
+    let (mut h, item) = seeded();
+    let clip = v1_id(&h.app);
+    h.app.selection = Some(clip);
+    // Apply Color LUT's `lut` is a File parameter (extensions: cube), so the
+    // fixture leaves it unset and the row offers a path field.
+    {
+        let composition = h.app.compositions.entry(item).or_default();
+        composition.effects.push(frameforge_bridge::EffectLink { effect: "ec.utility.applylut".to_string(), enabled: true, params: Default::default() });
+    }
+    let lut = |h: &Harness| -> Option<String> {
+        h.app.compositions.get(&item).and_then(|c| c.effects.first()).and_then(|l| l.params.get("lut")).and_then(|p| match &p.value {
+            filmcraft_project::keyframe::ParamValue::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+    };
+    h.app.selected_effect = Some(0);
+    h.app.workspace = crate::app::Workspace::Effects;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let field = egui::Id::new("ff-fx-file-lut");
+    let set = egui::Id::new("ff-fx-file-set-lut");
+    assert!(h.rect_of(field).is_some(), "the file parameter has a path field");
+    assert!(h.rect_of(set).is_some(), "the file parameter has a Set chip");
+    assert_eq!(lut(&h), None, "the fixture has no path yet");
+
+    h.focus(field);
+    h.retype("looks/teal.cube");
+    h.click(set);
+    assert_eq!(lut(&h).as_deref(), Some("looks/teal.cube"), "Set writes the path (status {:?})", h.app.status);
+
+    h.press(Key::Z, command(false));
+    assert_eq!(lut(&h), None, "one Ctrl+Z removes the written path");
+}
