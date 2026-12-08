@@ -602,6 +602,27 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T84 - pick a media item in the Effects workspace (CI-verified, run 47996067544)
+
+With nothing selected in the timeline, the Effects workspace lists the
+project's media items and asks which one to edit. Those rows were anonymous
+selectable labels, so picking an item by hand - the only way to edit a
+composition of media that is not placed on a track - could not be driven by a
+test. Each row now registers a click interaction over the label's rect with
+the id `ff-fx-pick-{item id}`, and a click from either the label or the
+interaction sets `effects_item`. The label still paints the same way.
+
+- **Test**: `ui_tests::the_effects_workspace_picks_a_media_item_by_hand`
+  deselects the fixture clip, opens the Effects workspace, checks that no
+  catalog is laid out yet, clicks `ff-fx-pick-{item}` (the item becomes the
+  edited one and the catalog appears).
+- **History**: red `3b057a4` failed on exactly that (run 47992644996:
+  214 passed, 1 failed - the picker listed no row with that id); green `ab36c5f`.
+- **Limits**: the picker still lists every media item without a thumbnail or
+  its composition state, and the row does not report a status.
+- **CI**: run 47996067544 - fmt, clippy `-D warnings`, check, **215 tests**,
+  release build and the binary self-test.
+
 ## T83 - switch workspaces through the tab strip (CI-verified, run 47988829837)
 
 The workspace tabs were anonymous buttons: they painted correctly but had
@@ -3540,6 +3561,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T84 | With nothing selected, the Effects workspace's media-item rows carry `ff-fx-pick-{item id}` ids; a UI test deselects the clip, picks the fixture item by hand and checks the catalog is laid out for it | CI-verified, run 47996067544 |
 | T83 | The workspace tab strip registers a stable id per tab (`ff-ws-{label}`) over the painted button; a UI test switches from Edit to Effects, checks the catalog is laid out and the clip selection and playhead survived, then switches back and checks the timeline is laid out again | CI-verified, run 47988829837 |
 | T82 | The Effects chain's bypass and remove controls get stable ids (`ff-fx-enabled-{index}`, `ff-fx-remove-{index}`) and statuses; a UI test bypasses the first of two blurs and re-enables it, removes the second, and undoes the removal | CI-verified, run 47979757357 |
 | T81 | The Effects workspace edits file parameters: every `EffectParamUi::File` row gets a path field (`ff-fx-file-{id}`) and a `Set` chip (`ff-fx-file-set-{id}`) whose hint names the accepted extensions, writing the trimmed string as the project's `Text` (a key at the playhead when animated) and reporting the written path; a UI test gives Apply Color LUT's `lut` looks/teal.cube and undoes it | CI-verified, run 47973694907 |
