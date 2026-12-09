@@ -230,6 +230,19 @@ fn seeded() -> (Harness, ItemId) {
     (Harness::new(app), item)
 }
 
+/// Give `item` a real, bare EffectCraft composition: a project with one comp
+/// item, the same shape the bridge's `.ecproj` import produces, with no layers.
+/// The UI tests build it here rather than importing a file, so the Compositing
+/// workspace can be driven over layers without a downloaded fixture.
+fn seed_comp(h: &mut Harness, item: ItemId) {
+    let comp = effectcraft_project::Comp::new(1280, 720, effectcraft_time::FrameRate { num: 24, den: 1 }, effectcraft_time::Tick(10 * TICKS_PER_SECOND));
+    let mut project = effectcraft_project::Project::default();
+    let comp_id = project.add_item("Comp", effectcraft_color::Label::default(), None, effectcraft_project::ItemKind::Comp(std::sync::Arc::new(comp)));
+    let composition = h.app.compositions.entry(item).or_default();
+    composition.ec_project = Some(project);
+    composition.comp = Some(comp_id);
+}
+
 #[test]
 fn ctrl_z_and_ctrl_shift_z_undo_and_redo_an_engine_edit() {
     let (mut h, item) = seeded();
@@ -4102,4 +4115,48 @@ fn the_audio_mixer_faders_and_pan_are_each_one_undo() {
     assert!(master_db < -10.0 && master_db > -60.0, "the master fader moved the sequence's level, not {master_db:+.1} dB");
     h.press(Key::Z, command(false));
     assert_eq!(master_level(&h), Some(0.0), "one Ctrl+Z restores the sequence's level");
+}
+
+#[test]
+fn the_compositing_workspace_adds_toggles_and_removes_comp_layers() {
+    let (mut h, item) = seeded();
+    seed_comp(&mut h, item);
+    h.app.workspace = crate::app::Workspace::Compositing;
+    h.app.effects_item = Some(item);
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let layers = |h: &Harness| h.app.compositions.get(&item).map(|c| c.comp_layers()).unwrap_or_default();
+    assert!(layers(&h).is_empty(), "the fixture composition starts bare");
+
+    let add_text = egui::Id::new("ff-comp-add-text");
+    let add_solid = egui::Id::new("ff-comp-add-solid");
+    assert!(h.rect_of(add_text).is_some(), "the layer panel has an add-text button");
+    assert!(h.rect_of(add_solid).is_some(), "the layer panel has an add-solid button");
+
+    h.click(add_text);
+    let rows = layers(&h);
+    assert_eq!(rows.len(), 1, "the add-text button adds one layer (status {:?})", h.app.status);
+    assert_eq!(rows[0].0, "Text", "the added layer is the text layer");
+    assert!(rows[0].1, "the added layer starts visible");
+    h.press(Key::Z, command(false));
+    assert!(layers(&h).is_empty(), "one Ctrl+Z removes the added text layer");
+
+    h.click(add_solid);
+    h.frame(Vec::new());
+    assert_eq!(layers(&h).len(), 1, "the add-solid button adds one layer (status {:?})", h.app.status);
+    assert_eq!(layers(&h)[0].0, "Solid", "the added layer is the solid layer");
+
+    let video = egui::Id::new("ff-comp-video-0");
+    assert!(h.rect_of(video).is_some(), "the first layer row has a video switch");
+    h.click(video);
+    assert!(!layers(&h)[0].1, "the video switch hides the layer (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert!(layers(&h)[0].1, "one Ctrl+Z shows the layer again");
+
+    let remove = egui::Id::new("ff-comp-remove");
+    assert!(h.rect_of(remove).is_some(), "the selected layer has a remove button");
+    h.click(remove);
+    assert!(layers(&h).is_empty(), "Remove drops the selected layer (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(layers(&h).len(), 1, "one Ctrl+Z restores the removed layer");
 }

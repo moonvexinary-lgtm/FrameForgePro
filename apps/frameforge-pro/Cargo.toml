@@ -34,6 +34,14 @@ serde_json = { workspace = true }
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
+# The UI tests build a real EffectCraft composition (a project with one comp
+# item) the way the bridge's `.ecproj` import would, so the Compositing
+# workspace can be driven over layers without a file or a downloaded fixture.
+[dev-dependencies]
+effectcraft-project = { workspace = true }
+effectcraft-time = { workspace = true }
+effectcraft-color = { workspace = true }
+
 # The shell layer is allowed the loud failure modes the engine crates forbid
 # (upstream's own pattern: the app installs a panic hook and keeps the session
 # alive; that hook lands with the engine session in M6/M7). No unsafe, ever.
