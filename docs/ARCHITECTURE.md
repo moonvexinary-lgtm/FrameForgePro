@@ -602,6 +602,30 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T87 - set a track's level and pan from the mixer faders (CI-verified, run 48234952141)
+
+The Audio mixer's faders and pan sliders are plain egui sliders, so no test
+could find their rects and the `mixer.setStrip` writes they make went
+unverified through the panel. Each slider now carries a hover-sense
+interaction over its own rect - `ff-mix-vol-{index}` for a track fader,
+`ff-mix-pan-{index}` for its pan rail and `ff-mix-vol-master` for the Mix
+strip - which a test can read without taking the slider's drag.
+
+- **Test**: `ui_tests::the_audio_mixer_faders_and_pan_are_each_one_undo`
+  opens the Audio workspace, clicks the first track's fader a third of the way
+  down, its pan a tenth in from the left and the master fader, checking the
+  engine document's own `volume_db`/`pan`/`master_volume_db` each time and
+  undoing each click with one Ctrl+Z.
+- **History**: red `cdb26db` failed on exactly that (run 48227935140:
+  the mixer strip has a fader); green `cebc29c` (run 48234952141). The first
+  green attempt (run 48232508256) compiled and moved the fader and master, but
+  its pan click landed in the slider's numeric value box, so the test now
+  clicks nearer the rail.
+- **Limits**: a click jumps a slider to the pointer; there is no pan-centre
+  detent and the dB readout is not editable.
+- **CI**: run 48234952141 - fmt, clippy `-D warnings`, check, **218 tests**,
+  release build and the binary self-test.
+
 ## T86 - mute and solo an audio track from the mixer (CI-verified, run 48225065229)
 
 The Audio workspace's mixer strips had no UI test, and each strip's Mute and
@@ -3606,6 +3630,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T87 | The Audio mixer's faders and pan sliders get `ff-mix-vol-{index}`, `ff-mix-pan-{index}` and `ff-mix-vol-master` hover ids; a UI test sets a track's level, its pan and the master level from the rails and undoes each with one Ctrl+Z | CI-verified, run `48234952141` |
 | T86 | The Audio mixer's per-strip Mute and Solo labels get `ff-mix-mute-{index}`/`ff-mix-solo-{index}` ids writing the engine's `mixer.setStrip`; a UI test mutes the first audio track and undoes it, then solos it and undoes that | CI-verified, run 48225065229 |
 | T85 | The Export panel's include-audio switch gets `ff-export-audio` and its range rows `ff-export-range-entire`/`ff-export-range-in-out`; a UI test toggles audio (clearing the preset), marks In/Out, chooses the in/out range and returns to the whole sequence | CI-verified, run 48084058988 |
 | T84 | With nothing selected, the Effects workspace's media-item rows carry `ff-fx-pick-{item id}` ids; a UI test deselects the clip, picks the fixture item by hand and checks the catalog is laid out for it | CI-verified, run 47996067544 |
