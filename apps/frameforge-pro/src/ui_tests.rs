@@ -4059,3 +4059,45 @@ fn the_audio_mixer_mutes_and_solos_a_track_each_as_one_undo() {
     h.press(Key::Z, command(false));
     assert_eq!(strip(&h), Some((false, false)), "one Ctrl+Z un-solos the track");
 }
+
+#[test]
+fn the_audio_mixer_faders_and_pan_are_each_one_undo() {
+    let (mut h, _) = seeded();
+    h.app.workspace = crate::app::Workspace::Audio;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let level = |h: &Harness| -> Option<(f64, f64)> { h.app.sequence().and_then(|s| s.audio_tracks.first()).map(|t| (t.volume_db, t.pan)) };
+    assert_eq!(level(&h), Some((0.0, 0.0)), "the fixture track starts at unity and centre");
+
+    let fader = egui::Id::new("ff-mix-vol-0");
+    let pan = egui::Id::new("ff-mix-pan-0");
+    let master = egui::Id::new("ff-mix-vol-master");
+    assert!(h.rect_of(fader).is_some(), "the mixer strip has a fader");
+    assert!(h.rect_of(pan).is_some(), "the mixer strip has a pan control");
+    assert!(h.rect_of(master).is_some(), "the mix strip has a master fader");
+
+    // The fader is vertical: a third of the way down its travel is a cut.
+    let rail = h.rect_of(fader).expect("the fader rect");
+    h.click_at(egui::pos2(rail.center().x, rail.top() + rail.height() * 0.35));
+    let (volume, _) = level(&h).expect("the track");
+    assert!(volume < -10.0 && volume > -60.0, "the fader moved the track's volume, not {volume:+.1} dB");
+    h.press(Key::Z, command(false));
+    assert_eq!(level(&h), Some((0.0, 0.0)), "one Ctrl+Z restores the track's level");
+
+    // The pan control is horizontal: a quarter of the way in from the left is left of centre.
+    let rail = h.rect_of(pan).expect("the pan rect");
+    h.click_at(egui::pos2(rail.left() + rail.width() * 0.25, rail.center().y));
+    let (_, panning) = level(&h).expect("the track");
+    assert!(panning < -20.0 && panning > -95.0, "the pan control moved the track's pan, not {panning:+.1}");
+    h.press(Key::Z, command(false));
+    assert_eq!(level(&h), Some((0.0, 0.0)), "one Ctrl+Z restores the track's pan");
+
+    // The master fader moves the sequence's own level.
+    let rail = h.rect_of(master).expect("the master fader rect");
+    h.click_at(egui::pos2(rail.center().x, rail.top() + rail.height() * 0.35));
+    let master_level = |h: &Harness| h.app.sequence().map(|s| s.master_volume_db);
+    let master_db = master_level(&h).expect("the sequence");
+    assert!(master_db < -10.0 && master_db > -60.0, "the master fader moved the sequence's level, not {master_db:+.1} dB");
+    h.press(Key::Z, command(false));
+    assert_eq!(master_level(&h), Some(0.0), "one Ctrl+Z restores the sequence's level");
+}
