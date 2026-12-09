@@ -134,6 +134,7 @@ fn layer_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: Option<
         for (index, (name, video)) in layers.iter().enumerate() {
             let selected = app.comp_layer == index;
             let (row, response) = panel.allocate_exact_size(egui::vec2(panel.available_width(), 30.0), egui::Sense::click());
+            panel.interact(row, egui::Id::new(format!("ff-comp-layer-{index}")), egui::Sense::hover());
             if response.hovered() {
                 panel.painter().rect_filled(row, 3.0, if selected { ui::ACCENT_SEL } else { ui::BG_HOVER });
             } else if selected {
@@ -143,12 +144,11 @@ fn layer_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: Option<
                 ui::selected_bar(panel.painter(), row);
             }
             let mut video = *video;
-            if panel
-                .put(egui::Rect::from_min_size(row.left_center() + egui::vec2(5.0, -7.0), egui::vec2(16.0, 14.0)), egui::Checkbox::without_text(&mut video))
-                .changed()
-            {
+            let switch = egui::Rect::from_min_size(row.left_center() + egui::vec2(5.0, -7.0), egui::vec2(16.0, 14.0));
+            if panel.put(switch, egui::Checkbox::without_text(&mut video)).changed() {
                 toggle_layer(app, item, index);
             }
+            panel.interact(switch, egui::Id::new(format!("ff-comp-video-{index}")), egui::Sense::hover());
             panel.painter().text(
                 row.left_center() + egui::vec2(28.0, 0.0),
                 egui::Align2::LEFT_CENTER,
@@ -173,14 +173,18 @@ fn layer_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: Option<
     let width = panel.available_width();
     panel.add_sized([width, 44.0], egui::TextEdit::multiline(&mut app.text_draft).hint_text("Text for a new layer"));
     panel.horizontal(|ui| {
-        if ui.small_button("+ Text").clicked() {
+        let text_button = ui.small_button("+ Text");
+        ui.interact(text_button.rect, egui::Id::new("ff-comp-add-text"), egui::Sense::hover());
+        if text_button.clicked() {
             let text = if app.text_draft.trim().is_empty() { "Text".to_string() } else { app.text_draft.clone() };
             if mutate(app, item, |comp| comp.comp_add_text_layer(&text)) {
                 app.comp_layer = 0;
                 app.status = "Text layer added".to_string();
             }
         }
-        if ui.small_button("+ Solid").clicked() && mutate(app, item, |comp| comp.comp_add_solid_layer([0.08, 0.08, 0.08])) {
+        let solid_button = ui.small_button("+ Solid");
+        ui.interact(solid_button.rect, egui::Id::new("ff-comp-add-solid"), egui::Sense::hover());
+        if solid_button.clicked() && mutate(app, item, |comp| comp.comp_add_solid_layer([0.08, 0.08, 0.08])) {
             app.comp_layer = 0;
             app.status = "Solid layer added".to_string();
         }
@@ -196,10 +200,14 @@ fn layer_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: Option<
         ui::kv(&mut panel, "Name", name.clone());
         ui::kv(&mut panel, "Video", if *video { "On" } else { "Off" });
         panel.horizontal(|ui| {
-            if ui.small_button("Hide / Show").clicked() {
+            let hide = ui.small_button("Hide / Show");
+            ui.interact(hide.rect, egui::Id::new("ff-comp-hide"), egui::Sense::hover());
+            if hide.clicked() {
                 toggle_layer(app, item, index);
             }
-            if ui.small_button("Remove").clicked() && mutate(app, item, |comp| comp.comp_remove_layer(index)) {
+            let remove = ui.small_button("Remove");
+            ui.interact(remove.rect, egui::Id::new("ff-comp-remove"), egui::Sense::hover());
+            if remove.clicked() && mutate(app, item, |comp| comp.comp_remove_layer(index)) {
                 app.comp_layer = 0;
                 app.status = "Layer removed".to_string();
             }
