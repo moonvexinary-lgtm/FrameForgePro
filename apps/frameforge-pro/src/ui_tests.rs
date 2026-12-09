@@ -4035,3 +4035,27 @@ fn the_export_panel_edits_audio_and_the_range() {
     h.click(entire);
     assert!(h.app.export.range == crate::export::ExportRange::EntireSequence, "the whole-sequence range is chosen again");
 }
+
+#[test]
+fn the_audio_mixer_mutes_and_solos_a_track_each_as_one_undo() {
+    let (mut h, _) = seeded();
+    h.app.workspace = crate::app::Workspace::Audio;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let strip = |h: &Harness| -> Option<(bool, bool)> { h.app.sequence().and_then(|s| s.audio_tracks.first()).map(|t| (t.muted, t.solo)) };
+    assert_eq!(strip(&h), Some((false, false)), "the fixture track starts live");
+
+    let mute = egui::Id::new("ff-mix-mute-0");
+    let solo = egui::Id::new("ff-mix-solo-0");
+    assert!(h.rect_of(mute).is_some(), "the mixer strip has a mute chip");
+    assert!(h.rect_of(solo).is_some(), "the mixer strip has a solo chip");
+    h.click(mute);
+    assert_eq!(strip(&h), Some((true, false)), "the chip mutes the track (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(strip(&h), Some((false, false)), "one Ctrl+Z unmutes the track");
+
+    h.click(solo);
+    assert_eq!(strip(&h), Some((false, true)), "the chip solos the track (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(strip(&h), Some((false, false)), "one Ctrl+Z un-solos the track");
+}
