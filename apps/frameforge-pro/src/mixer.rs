@@ -34,17 +34,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let mut writes: Vec<(String, serde_json::Value)> = Vec::new();
     egui::ScrollArea::horizontal().show(&mut area, |ui| {
         ui.horizontal_top(|ui| {
-            for (name, muted, solo, volume_db, pan) in &tracks {
+            for (index, (name, muted, solo, volume_db, pan)) in tracks.iter().enumerate() {
                 ui.vertical(|ui| {
                     ui.set_min_width(strip_w);
                     ui.set_max_width(strip_w);
                     ui.label(egui::RichText::new(name).size(11.0).strong().color(ui::TEXT_HI));
                     ui.label(ui::meta("AUDIO TRACK"));
                     ui.add_space(4.0);
-                    if ui.selectable_label(*muted, if *muted { "Mute ●" } else { "Mute" }).clicked() {
+                    // The label keeps its look; a click interaction over the same
+                    // rect gives the strip's controls stable ids for tests.
+                    let mute_button = ui.selectable_label(*muted, if *muted { "Mute ●" } else { "Mute" });
+                    let mute_hit = ui.interact(mute_button.rect, egui::Id::new(format!("ff-mix-mute-{index}")), egui::Sense::click());
+                    if mute_button.clicked() || mute_hit.clicked() {
                         writes.push((name.clone(), serde_json::json!({"strip": name, "muted": !*muted})));
                     }
-                    if ui.selectable_label(*solo, if *solo { "Solo ●" } else { "Solo" }).clicked() {
+                    let solo_button = ui.selectable_label(*solo, if *solo { "Solo ●" } else { "Solo" });
+                    let solo_hit = ui.interact(solo_button.rect, egui::Id::new(format!("ff-mix-solo-{index}")), egui::Sense::click());
+                    if solo_button.clicked() || solo_hit.clicked() {
                         writes.push((name.clone(), serde_json::json!({"strip": name, "solo": !*solo})));
                     }
                     let mut vol = *volume_db;
