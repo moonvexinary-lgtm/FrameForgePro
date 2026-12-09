@@ -4084,11 +4084,13 @@ fn the_audio_mixer_faders_and_pan_are_each_one_undo() {
     h.press(Key::Z, command(false));
     assert_eq!(level(&h), Some((0.0, 0.0)), "one Ctrl+Z restores the track's level");
 
-    // The pan control is horizontal: a quarter of the way in from the left is left of centre.
+    // The pan control is horizontal: a tenth of the way in from the left is well
+    // left of centre (the control's rect also holds its numeric value box, so
+    // the rail is only the left part).
     let rail = h.rect_of(pan).expect("the pan rect");
-    h.click_at(egui::pos2(rail.left() + rail.width() * 0.25, rail.center().y));
+    h.click_at(egui::pos2(rail.left() + rail.width() * 0.1, rail.center().y));
     let (_, panning) = level(&h).expect("the track");
-    assert!(panning < -20.0 && panning > -95.0, "the pan control moved the track's pan, not {panning:+.1}");
+    assert!(panning < -50.0 && panning > -100.0, "the pan control moved the track's pan, not {panning:+.1}");
     h.press(Key::Z, command(false));
     assert_eq!(level(&h), Some((0.0, 0.0)), "one Ctrl+Z restores the track's pan");
 

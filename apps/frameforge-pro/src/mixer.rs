@@ -54,12 +54,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                         writes.push((name.clone(), serde_json::json!({"strip": name, "solo": !*solo})));
                     }
                     let mut vol = *volume_db;
-                    if ui.add(egui::Slider::new(&mut vol, -96.0..=12.0).vertical().text("dB")).changed() {
+                    let fader = ui.add(egui::Slider::new(&mut vol, -96.0..=12.0).vertical().text("dB"));
+                    ui.interact(fader.rect, egui::Id::new(format!("ff-mix-vol-{index}")), egui::Sense::hover());
+                    if fader.changed() {
                         writes.push((name.clone(), serde_json::json!({"strip": name, "volumeDb": vol})));
                     }
                     ui.label(egui::RichText::new(format!("{vol:+.1} dB")).size(10.5).color(ui::TEXT_LO));
                     let mut p = *pan;
-                    if ui.add(egui::Slider::new(&mut p, -100.0..=100.0).text("Pan")).changed() {
+                    let pan_slider = ui.add(egui::Slider::new(&mut p, -100.0..=100.0).text("Pan"));
+                    ui.interact(pan_slider.rect, egui::Id::new(format!("ff-mix-pan-{index}")), egui::Sense::hover());
+                    if pan_slider.changed() {
                         writes.push((name.clone(), serde_json::json!({"strip": name, "pan": p})));
                     }
                 });
@@ -73,7 +77,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                 ui.label(ui::meta("MASTER"));
                 ui.add_space(4.0);
                 let mut vol = master;
-                if ui.add(egui::Slider::new(&mut vol, -96.0..=12.0).vertical().text("dB")).changed() {
+                let fader = ui.add(egui::Slider::new(&mut vol, -96.0..=12.0).vertical().text("dB"));
+                ui.interact(fader.rect, egui::Id::new("ff-mix-vol-master"), egui::Sense::hover());
+                if fader.changed() {
                     writes.push(("Mix".to_string(), serde_json::json!({"strip": "Mix", "volumeDb": vol})));
                 }
                 ui.label(egui::RichText::new(format!("{vol:+.1} dB")).size(10.5).color(ui::TEXT_LO));
