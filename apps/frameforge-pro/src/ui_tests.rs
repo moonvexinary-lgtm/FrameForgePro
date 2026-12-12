@@ -4143,7 +4143,7 @@ fn the_audio_mixer_pan_detents_at_centre() {
     let low = click_rail(&mut h, 25.0);
     let high = click_rail(&mut h, 95.0);
     assert!(low < -20.0 && high > 20.0, "two rail points straddle centre, not {low:+.1} and {high:+.1}");
-    let centre = 25.0 + (0.0 - low) * (95.0 - 25.0) / (high - low);
+    let centre = (25.0 + (0.0 - low) * (95.0 - 25.0) / (high - low)) as f32;
 
     // Two points off the measured centre is inside the detent: exactly zero.
     h.click_at(egui::pos2(control.left() + centre + 2.0, y));
