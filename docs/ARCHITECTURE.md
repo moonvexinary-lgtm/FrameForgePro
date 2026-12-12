@@ -602,6 +602,31 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T89 - detent the Audio mixer's pan at centre (CI-verified, run 48928211395)
+
+A pan within six units of centre now lands exactly on zero before the
+`mixer.setStrip` write, so a mix never sits silently a hair off-centre, while
+a pan further out is written as usual and a near-centre click that would
+change nothing writes nothing. The pan control also stops drawing egui's own
+numeric box: each strip already reads its level out under the fader, so pan
+does the same and the slider's rect becomes exactly its rail.
+
+- **Test**: `ui_tests::the_audio_mixer_pan_detents_at_centre` seeds the
+  fixture track at -60, clicks two points right of the pan rail's centre and
+  reads exactly 0.0 back, undoes it to -60, then clicks 25 points left of
+  centre and checks the pan moved.
+- **History**: red `4ff53a2` failed on exactly that (run 48923657695: not
+  Some(85.0)). The earlier attempts also told the story: a hard-coded rail
+  origin mapped to +25 (run 48918875385); a calibration version compiled and
+  landed at +5 (run 48923366741); a f32/f64 mix cost one run to a compile
+  error (run 48921739738). Green `65ee660` still carried egui's value box, so
+  its click landed at +55 (run 48925763845); `a75ada7` dropped the box and
+  passed (run 48928211395).
+- **Limits**: the pan readout is not editable, and the detent is a value snap,
+  not a scale change; the engine still stores -100..100.
+- **CI**: run 48928211395 - fmt, clippy `-D warnings`, check, **220 tests**,
+  release build and the binary self-test.
+
 ## T88 - add, toggle and remove compositing comp layers (CI-verified, run 48280556713)
 
 The Compositing workspace's layer panel already edited the selected clip's
@@ -3656,6 +3681,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T89 | The Audio mixer's pan rail snaps a near-centre pan to exactly 0 (±6 units) before the `mixer.setStrip` write, writes nothing when the snap changes nothing, and draws its own readout instead of egui's numeric box; a UI test clicks two points right of the rail's centre, reads 0, undoes it and clicks 25 points left to check a real pan | CI-verified, run `48928211395` |
 | T88 | The Compositing workspace's layer panel controls get `ff-comp-add-text`, `ff-comp-add-solid`, `ff-comp-layer-{index}`, `ff-comp-video-{index}`, `ff-comp-hide` and `ff-comp-remove` ids; a UI test adds a text layer, adds a solid, hides it and removes it, each with one Ctrl+Z | CI-verified, run `48280556713` |
 | T87 | The Audio mixer's faders and pan sliders get `ff-mix-vol-{index}`, `ff-mix-pan-{index}` and `ff-mix-vol-master` hover ids; a UI test sets a track's level, its pan and the master level from the rails and undoes each with one Ctrl+Z | CI-verified, run `48234952141` |
 | T86 | The Audio mixer's per-strip Mute and Solo labels get `ff-mix-mute-{index}`/`ff-mix-solo-{index}` ids writing the engine's `mixer.setStrip`; a UI test mutes the first audio track and undoes it, then solos it and undoes that | CI-verified, run 48225065229 |
