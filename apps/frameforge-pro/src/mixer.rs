@@ -6,6 +6,10 @@
 use crate::app::App;
 use crate::ui;
 
+/// A pan this close to the centre lands exactly on zero, so a mix never sits
+/// silently a hair off-centre.
+const PAN_DETENT: f64 = 6.0;
+
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let Some(s) = app.sequence() else {
         ui.painter().rect_filled(body, 0.0, ui::BG_APP);
@@ -60,12 +64,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                         writes.push((name.clone(), serde_json::json!({"strip": name, "volumeDb": vol})));
                     }
                     ui.label(egui::RichText::new(format!("{vol:+.1} dB")).size(10.5).color(ui::TEXT_LO));
+                    ui.label(ui::meta("PAN"));
                     let mut p = *pan;
-                    let pan_slider = ui.add(egui::Slider::new(&mut p, -100.0..=100.0).text("Pan"));
+                    // No egui value box: the strip reads the pan out itself, so
+                    // the slider's rect is exactly its rail.
+                    let pan_slider = ui.add(egui::Slider::new(&mut p, -100.0..=100.0));
                     ui.interact(pan_slider.rect, egui::Id::new(format!("ff-mix-pan-{index}")), egui::Sense::hover());
                     if pan_slider.changed() {
-                        writes.push((name.clone(), serde_json::json!({"strip": name, "pan": p})));
+                        p = if p.abs() < PAN_DETENT { 0.0 } else { p };
+                        if p != *pan {
+                            writes.push((name.clone(), serde_json::json!({"strip": name, "pan": p})));
+                        }
                     }
+                    ui.label(egui::RichText::new(format!("{p:+.0}")).size(10.5).color(ui::TEXT_LO));
                 });
                 ui.add_space(6.0);
             }
