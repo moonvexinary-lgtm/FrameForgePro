@@ -4145,6 +4145,28 @@ fn the_audio_mixer_pan_detents_at_centre() {
 }
 
 #[test]
+fn the_audio_mixer_level_readout_takes_a_typed_value() {
+    let (mut h, _) = seeded();
+    h.app.workspace = crate::app::Workspace::Audio;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    let level = |h: &Harness| -> Option<f64> { h.app.sequence().and_then(|s| s.audio_tracks.first()).map(|t| t.volume_db) };
+    assert_eq!(level(&h), Some(0.0), "the fixture track starts at unity");
+
+    // The readout under the fader is editable: a click puts it in edit mode,
+    // the typed text replaces the value and Enter writes it through
+    // mixer.setStrip.
+    let readout = egui::Id::new("ff-mix-db-0");
+    assert!(h.rect_of(readout).is_some(), "the mixer strip has an editable dB readout");
+    h.click(readout);
+    h.retype("-6.0");
+    h.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(level(&h), Some(-6.0), "the typed level was written (status {:?})", h.app.status);
+    h.press(Key::Z, command(false));
+    assert_eq!(level(&h), Some(0.0), "one Ctrl+Z restores unity");
+}
+
+#[test]
 fn the_compositing_workspace_adds_toggles_and_removes_comp_layers() {
     let (mut h, item) = seeded();
     seed_comp(&mut h, item);
