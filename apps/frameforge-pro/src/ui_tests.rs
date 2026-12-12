@@ -4118,6 +4118,36 @@ fn the_audio_mixer_faders_and_pan_are_each_one_undo() {
 }
 
 #[test]
+fn the_audio_mixer_pan_detents_at_centre() {
+    let (mut h, _) = seeded();
+    h.app.workspace = crate::app::Workspace::Audio;
+    let panning = |h: &Harness| -> Option<f64> { h.app.sequence().and_then(|s| s.audio_tracks.first()).map(|t| t.pan) };
+    let name = h.app.sequence().and_then(|s| s.audio_tracks.first()).map(|t| t.name.clone()).expect("the fixture track");
+    // Start off-centre so a centre click has a real change to write.
+    h.app.execute("mixer.setStrip", serde_json::json!({"strip": name, "pan": -60.0})).expect("seed the track's pan");
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    assert_eq!(panning(&h), Some(-60.0), "the fixture track starts hard left");
+
+    let pan = egui::Id::new("ff-mix-pan-0");
+    let control = h.rect_of(pan).expect("the pan control rect");
+    // The control's rect is its rail (ui.rs's slider_width, 120 px) followed by
+    // the numeric value box, so the rail is the left 120 px and its centre is 0.
+    let rail = egui::Rect::from_min_max(control.left_top(), egui::pos2(control.left() + 120.0, control.bottom()));
+
+    // Two points off centre is inside the detent: the pan lands exactly on zero.
+    h.click_at(egui::pos2(rail.center().x + 2.0, rail.center().y));
+    assert_eq!(panning(&h), Some(0.0), "a click just off centre detents the pan to exactly zero, not {:?}", panning(&h));
+    h.press(Key::Z, command(false));
+    assert_eq!(panning(&h), Some(-60.0), "one Ctrl+Z restores the seeded pan");
+
+    // Further out the detent lets go, so a real pan still moves.
+    h.click_at(egui::pos2(rail.left() + 80.0, rail.center().y));
+    let panned = panning(&h).expect("the track");
+    assert!(panned > 20.0, "outside the detent the pan control still pans, not {panned:+.1}");
+}
+
+#[test]
 fn the_compositing_workspace_adds_toggles_and_removes_comp_layers() {
     let (mut h, item) = seeded();
     seed_comp(&mut h, item);
