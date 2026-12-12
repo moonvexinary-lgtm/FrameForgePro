@@ -68,7 +68,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                     let mut p = *pan;
                     // No egui value box: the strip reads the pan out itself, so
                     // the slider's rect is exactly its rail.
-                    let pan_slider = ui.add(egui::Slider::new(&mut p, -100.0..=100.0));
+                    let pan_slider = ui.add(egui::Slider::new(&mut p, -100.0..=100.0).show_value(false));
                     ui.interact(pan_slider.rect, egui::Id::new(format!("ff-mix-pan-{index}")), egui::Sense::hover());
                     if pan_slider.changed() {
                         p = if p.abs() < PAN_DETENT { 0.0 } else { p };
