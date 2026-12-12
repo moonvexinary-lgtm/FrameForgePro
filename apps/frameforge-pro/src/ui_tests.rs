@@ -4131,20 +4131,31 @@ fn the_audio_mixer_pan_detents_at_centre() {
 
     let pan = egui::Id::new("ff-mix-pan-0");
     let control = h.rect_of(pan).expect("the pan control rect");
-    // The control's rect is its rail (ui.rs's slider_width, 120 px) followed by
-    // the numeric value box, so the rail is the left 120 px and its centre is 0.
-    let rail = egui::Rect::from_min_max(control.left_top(), egui::pos2(control.left() + 120.0, control.bottom()));
+    let y = control.center().y;
+    let click_rail = |h: &mut Harness, dx: f32| {
+        h.click_at(egui::pos2(control.left() + dx, y));
+        panning(h).expect("the track")
+    };
 
-    // Two points off centre is inside the detent: the pan lands exactly on zero.
-    h.click_at(egui::pos2(rail.center().x + 2.0, rail.center().y));
+    // egui lays the slider out as its rail followed by a numeric box (and the
+    // label after that), so rather than assume where the rail starts, measure
+    // two points of it and solve for the pixel that is pan zero.
+    let low = click_rail(&mut h, 25.0);
+    let high = click_rail(&mut h, 95.0);
+    assert!(low < -20.0 && high > 20.0, "two rail points straddle centre, not {low:+.1} and {high:+.1}");
+    let centre = 25.0 + (0.0 - low) * (95.0 - 25.0) / (high - low);
+
+    // Two points off the measured centre is inside the detent: exactly zero.
+    h.click_at(egui::pos2(control.left() + centre + 2.0, y));
     assert_eq!(panning(&h), Some(0.0), "a click just off centre detents the pan to exactly zero, not {:?}", panning(&h));
     h.press(Key::Z, command(false));
-    assert_eq!(panning(&h), Some(-60.0), "one Ctrl+Z restores the seeded pan");
+    assert_eq!(panning(&h), Some(high), "one Ctrl+Z restores the panned value");
 
-    // Further out the detent lets go, so a real pan still moves.
-    h.click_at(egui::pos2(rail.left() + 80.0, rail.center().y));
+    // Further out the detent lets go, so a real pan still moves (left of
+    // centre, well inside the rail).
+    h.click_at(egui::pos2(control.left() + centre - 20.0, y));
     let panned = panning(&h).expect("the track");
-    assert!(panned > 20.0, "outside the detent the pan control still pans, not {panned:+.1}");
+    assert!(panned < -20.0, "outside the detent the pan control still pans, not {panned:+.1}");
 }
 
 #[test]
