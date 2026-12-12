@@ -63,7 +63,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                     if fader.changed() {
                         writes.push((name.clone(), serde_json::json!({"strip": name, "volumeDb": vol})));
                     }
-                    ui.label(egui::RichText::new(format!("{vol:+.1} dB")).size(10.5).color(ui::TEXT_LO));
+                    // The readout is the level's precise entry too: drag it, or
+                    // click it and type. Enter writes one mixer.setStrip edit.
+                    let db = ui.add(egui::DragValue::new(&mut vol).speed(0.1).range(-96.0..=12.0).fixed_decimals(1).suffix(" dB").update_while_editing(false));
+                    ui.interact(db.rect, egui::Id::new(format!("ff-mix-db-{index}")), egui::Sense::hover());
+                    if db.changed() {
+                        writes.push((name.clone(), serde_json::json!({"strip": name, "volumeDb": vol})));
+                    }
                     ui.label(ui::meta("PAN"));
                     let mut p = *pan;
                     // No egui value box: the strip reads the pan out itself, so
@@ -93,7 +99,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
                 if fader.changed() {
                     writes.push(("Mix".to_string(), serde_json::json!({"strip": "Mix", "volumeDb": vol})));
                 }
-                ui.label(egui::RichText::new(format!("{vol:+.1} dB")).size(10.5).color(ui::TEXT_LO));
+                let db = ui.add(egui::DragValue::new(&mut vol).speed(0.1).range(-96.0..=12.0).fixed_decimals(1).suffix(" dB").update_while_editing(false));
+                ui.interact(db.rect, egui::Id::new("ff-mix-db-master"), egui::Sense::hover());
+                if db.changed() {
+                    writes.push(("Mix".to_string(), serde_json::json!({"strip": "Mix", "volumeDb": vol})));
+                }
             });
         });
     });
