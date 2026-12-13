@@ -602,6 +602,43 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T91 - every shortcut goes through a keymap and one dispatcher (CI-verified, run 49141734703)
+
+Step B1 of the dockable-shell plan. The frame loop read 18 hard-coded shortcut
+booleans, the Alt+arrow nudges and Ctrl+D / Ctrl+Shift+D inline and called app
+code directly. They are now data: `keymap.rs` holds an `Action` enum (26
+actions, declared in the old dispatch order), a `Scope` (Global, or Edit
+workspace with no text field focused - today's rule), and a default `Keymap` of
+key + modifier-pattern bindings. A pattern requires, forbids or ignores each of
+Ctrl/Shift/Alt, because the old checks ignored some (Space fires with any
+modifier; `,` with or without Shift). Redo has two bindings (Ctrl+Shift+Z and
+Ctrl+Y). `actions.rs::dispatch` is the one path from an `Action` to the code
+the loop used to call, so menus and the coming toolbar can share it. Behaviour
+is unchanged: no binding was added, removed or rebound.
+
+- **Tests**: `keymap::tests::matches_the_legacy_shortcut_logic_for_every_key`
+  compares the map with a verbatim copy of the old booleans over every
+  `egui::Key`, all eight Ctrl/Shift/Alt combinations, both workspaces and the
+  typing flag, including dispatch order; `both_arrows_in_one_frame_nudge_left_only_as_before`
+  keeps the one-nudge-per-frame rule. Four new UI tests drive previously
+  untested keys through the real frame loop:
+  `ui_tests::ctrl_y_redoes_through_the_keymap_like_ctrl_shift_z`,
+  `shift_delete_ripple_deletes_the_selected_clip_through_the_keymap`,
+  `i_and_o_mark_the_program_in_and_out_with_no_source_open` and
+  `space_starts_and_stops_program_playback_through_the_keymap`.
+- **History**: the four UI tests were pushed first on the old code and passed
+  (`bf95c09`, run 49138992511), so they pin behaviour, not the refactor. The
+  refactor `9349a27` failed to compile (run 49139011667: a duplicate
+  `App::toggle_playback`); `d49b040` reuses the existing method (run
+  49141734703).
+- **Limits**: no rebinding UI, no persisted `keymap.json`, no conflict
+  detection yet (step B7); menus still call app code directly rather than
+  `dispatch` (to move with the toolbar, B6).
+- **CI**: run 49141734703 - fmt, clippy `-D warnings`, check, test, release
+  build and the binary self-test. The app crate now has **229** `#[test]`s
+  (221 + 4 keymap unit + 4 UI); counted from source, because the run's log is
+  not readable without a GitHub token.
+
 ## T90 - type a level into the Audio mixer's dB readout (CI-verified, run 48934936771)
 
 Each strip's level readout under the fader was a plain label, so naming a
