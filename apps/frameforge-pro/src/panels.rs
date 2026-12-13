@@ -85,12 +85,37 @@ impl PanelId {
         }
     }
 
+    /// The panel's name on its dock tab.
+    pub fn title(self) -> &'static str {
+        match self {
+            PanelId::SourceMonitor => "Source",
+            PanelId::MediaBin => "Project",
+            PanelId::ProgramMonitor => "Program",
+            PanelId::Timeline => "Timeline",
+            PanelId::Inspector => "Inspector",
+            PanelId::EffectList => "Effects",
+            PanelId::EffectControls => "Effect Controls",
+            PanelId::ColorMonitor => "Program",
+            PanelId::ColorStack => "Color",
+            PanelId::AudioMixer => "Audio Mixer",
+            PanelId::CompMedia => "Media",
+            PanelId::CompLayers => "Layers",
+            PanelId::GraphicsList => "Graphics",
+            PanelId::GraphicsInspector => "Graphic",
+            PanelId::MaskTools => "Mask Tools",
+            PanelId::MaskCanvas => "Canvas",
+            PanelId::MaskInspector => "Mask",
+            PanelId::Export => "Export",
+        }
+    }
+
     /// The panel a `layouts.json` name stands for.
     pub fn from_key(key: &str) -> Option<PanelId> {
         PanelId::ALL.into_iter().find(|panel| panel.key() == key)
     }
 
-    /// The smallest rect the panel is laid out in; a splitter stops here.
+    /// The smallest area the panel is laid out in, its 22 pt tab strip
+    /// included; a splitter stops here.
     /// The floors are the old fixed layouts' clamps.
     pub fn min_size(self) -> egui::Vec2 {
         let (w, h) = match self {
@@ -142,12 +167,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, panel: PanelId, rect: egui::Rect) 
 pub fn show_layout(app: &mut App, ui: &mut egui::Ui, workspace: Workspace, body: egui::Rect) {
     let root = app.layouts.entry(workspace).or_insert_with(|| crate::dock::Node::default_for(workspace));
     let layout = crate::dock::layout(root, body);
-    for (panel, rect) in &layout.panels {
-        show(app, ui, *panel, *rect);
+    for (panel, area) in &layout.panels {
+        show(app, ui, *panel, crate::dock::content_rect(*area));
     }
-    let released = app.layouts.get_mut(&workspace).is_some_and(|root| crate::dock::interact(ui, root, &layout.splitters));
-    // One finished splitter drag is one write of `layouts.json` (T94).
-    if released {
+    let changed = app.layouts.get_mut(&workspace).is_some_and(|root| crate::dock::interact(ui, root, &layout));
+    // One finished splitter drag, tab click or tab drop is one write of
+    // `layouts.json` (T94, T95).
+    if changed {
         app.save_layouts();
     }
 }

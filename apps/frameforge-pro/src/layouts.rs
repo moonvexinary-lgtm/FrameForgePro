@@ -16,7 +16,8 @@
 //!   "saved": [ { "name": "Wide bin", "workspace": "edit", "layout": <node> } ] }
 //! ```
 //!
-//! A node is `{"panel": "timeline"}` or
+//! A node is `{"panel": "timeline"}`, a tab group
+//! `{"tabs": ["media-bin", "inspector"], "active": 1}` (T95), or
 //! `{"split": "row" | "column", "ratio": 0.2, "a": <node>, "b": <node>}`.
 
 use std::collections::{HashMap, HashSet};
@@ -88,6 +89,7 @@ fn workspace_from_key(key: &str) -> Option<Workspace> {
 pub fn node_to_json(node: &Node) -> Value {
     match node {
         Node::Leaf(panel) => json!({ "panel": panel.key() }),
+        Node::Tabs { tabs, active } => json!({ "tabs": tabs.iter().map(|panel| panel.key()).collect::<Vec<_>>(), "active": active }),
         Node::Split { axis, ratio, a, b } => json!({
             "split": match axis {
                 Axis::Row => "row",
@@ -117,6 +119,24 @@ fn node_from_json(value: &Value, seen: &mut HashSet<PanelId>, depth: usize) -> R
             return Err(format!("panel \"{key}\" appears twice in one layout"));
         }
         return Ok(Node::Leaf(panel));
+    }
+    if let Some(tabs) = node.get("tabs") {
+        let tabs = tabs.as_array().ok_or("a tab group's tabs are not a list")?;
+        if tabs.len() < 2 || tabs.len() > MAX_DEPTH {
+            return Err(format!("a tab group holds {} panels", tabs.len()));
+        }
+        let mut panels = Vec::with_capacity(tabs.len());
+        for key in tabs {
+            let key = key.as_str().ok_or("a panel name is not text")?;
+            let panel = PanelId::from_key(key).ok_or_else(|| format!("unknown panel \"{key}\""))?;
+            if !seen.insert(panel) {
+                return Err(format!("panel \"{key}\" appears twice in one layout"));
+            }
+            panels.push(panel);
+        }
+        let active = node.get("active").and_then(Value::as_u64).and_then(|active| usize::try_from(active).ok()).filter(|active| *active < panels.len());
+        let active = active.ok_or("a tab group's active tab is not one of its tabs")?;
+        return Ok(Node::Tabs { tabs: panels, active });
     }
     let axis = match node.get("split").and_then(Value::as_str) {
         Some("row") => Axis::Row,
@@ -216,6 +236,8 @@ mod tests {
             file.workspaces.insert(workspace, Node::default_for(workspace));
         }
         file.saved.push(SavedLayout { name: "Wide bin".to_string(), workspace: Workspace::Edit, root: Node::editing() });
+        let stacked = crate::dock::move_panel(&Node::editing(), PanelId::Inspector, PanelId::MediaBin, crate::dock::Zone::Center).expect("a tab group");
+        file.saved.push(SavedLayout { name: "Stacked".to_string(), workspace: Workspace::Edit, root: stacked });
         let text = serde_json::to_string(&to_json(&file)).expect("serialise");
         let back = from_json(&serde_json::from_str(&text).expect("parse")).expect("read back");
         assert_eq!(back, file);
@@ -239,6 +261,12 @@ mod tests {
         assert!(refuse(json!({"split": "row", "ratio": 0.0, "a": {"panel": "timeline"}, "b": {"panel": "inspector"}})).contains("ratio"));
         assert!(refuse(json!({"split": "diagonal", "ratio": 0.5, "a": {"panel": "timeline"}, "b": {"panel": "inspector"}})).contains("neither"));
         assert!(refuse(json!({"split": "row", "ratio": 0.5, "a": {"panel": "timeline"}})).contains("\"b\""));
+        assert!(refuse(json!({"tabs": ["timeline"], "active": 0})).contains("holds 1"));
+        assert!(refuse(json!({"tabs": ["timeline", "inspector"], "active": 2})).contains("active"));
+        assert!(refuse(json!({"tabs": ["timeline", "timeline"], "active": 0})).contains("twice"));
+        assert!(
+            refuse(json!({"split": "row", "ratio": 0.5, "a": {"tabs": ["timeline", "inspector"], "active": 0}, "b": {"panel": "inspector"}})).contains("twice")
+        );
         let mut deep = json!({"panel": "timeline"});
         for _ in 0..40 {
             deep = json!({"split": "row", "ratio": 0.5, "a": deep, "b": {"panel": "inspector"}});

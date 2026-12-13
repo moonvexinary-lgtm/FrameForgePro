@@ -14,16 +14,28 @@
 //!
 //! Every workspace has its own tree ([`Node::default_for`], T93).
 //!
-//! v1 scope (T92): splits only, docked only. Tabs, tab drops, floating
-//! windows and saved layouts are later steps.
+//! Every dock area (a panel, or a group of panels stacked as tabs) has a
+//! [`TAB_H`] tab strip along its top; the panel draws below it. A tab is
+//! `ff-dock-tab-{panel key}`: a click brings it forward, and a drag drops it
+//! on another area - its middle (or its tab strip) stacks it there as a tab,
+//! its outer quarter on a side splits that side ([`zone_at`],
+//! [`move_panel`], T95). Docked only: there are no floating windows.
 
-use egui::{Rect, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 use crate::app::Workspace;
 use crate::panels::PanelId;
 
 /// The width of a splitter's grab band, centred on its edge.
 const GRAB: f32 = 6.0;
+
+/// The height of the tab strip along the top of every dock area. Panel
+/// minimum sizes include it.
+pub const TAB_H: f32 = 22.0;
+
+/// The share of an area's width or height, from each side, that drops a tab
+/// as a split on that side; nearer the middle it stacks as a tab.
+const EDGE_BAND: f32 = 0.25;
 
 /// Which way a split divides its rect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +53,20 @@ pub enum Node {
     Split { axis: Axis, ratio: f32, a: Box<Node>, b: Box<Node> },
     /// One panel filling its rect.
     Leaf(PanelId),
+    /// Two or more panels stacked in one rect; `active` is the one shown.
+    Tabs { tabs: Vec<PanelId>, active: usize },
+}
+
+/// Where in a dock area a dragged tab would land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zone {
+    /// Stack it as a tab of the area.
+    Center,
+    /// Split the area and put the panel on that side.
+    Left,
+    Right,
+    Top,
+    Bottom,
 }
 
 fn split(axis: Axis, ratio: f32, a: Node, b: Node) -> Node {
@@ -95,6 +121,7 @@ impl Node {
     pub fn min_size(&self) -> Vec2 {
         match self {
             Node::Leaf(panel) => panel.min_size(),
+            Node::Tabs { tabs, .. } => tabs.iter().fold(Vec2::ZERO, |min, panel| min.max(panel.min_size())),
             Node::Split { axis, a, b, .. } => {
                 let (a, b) = (a.min_size(), b.min_size());
                 match axis {
@@ -102,6 +129,15 @@ impl Node {
                     Axis::Column => vec2(a.x.max(b.x), a.y + b.y),
                 }
             }
+        }
+    }
+
+    /// Whether this area (a leaf or a tab group) holds `panel`.
+    fn holds(&self, panel: PanelId) -> bool {
+        match self {
+            Node::Leaf(p) => *p == panel,
+            Node::Tabs { tabs, .. } => tabs.contains(&panel),
+            Node::Split { a, b, .. } => a.holds(panel) || b.holds(panel),
         }
     }
 
@@ -134,12 +170,30 @@ pub struct Splitter {
     pub min_b: f32,
 }
 
-/// A laid-out tree: panels in tree order (the order they are drawn), then
-/// every splitter, inner splits before the splits that contain them.
+/// One dock area as laid out this frame: a leaf or a tab group.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Area {
+    /// The area's node path (`r`, `ra`, ...).
+    pub path: String,
+    /// The whole area, tab strip included.
+    pub rect: Rect,
+    pub tabs: Vec<PanelId>,
+    pub active: usize,
+}
+
+/// A laid-out tree: the shown panel of every area in tree order (the order
+/// they are drawn) with its whole area rect, every area, then every
+/// splitter, inner splits before the splits that contain them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     pub panels: Vec<(PanelId, Rect)>,
+    pub areas: Vec<Area>,
     pub splitters: Vec<Splitter>,
+}
+
+/// The part of an area below its tab strip, where the panel draws.
+pub fn content_rect(area: Rect) -> Rect {
+    Rect::from_min_max(pos2(area.min.x, (area.min.y + TAB_H).min(area.max.y)), area.max)
 }
 
 /// The `a` side's extent: `extent * ratio` rounded to a whole point and kept
@@ -162,7 +216,17 @@ pub fn layout(root: &Node, rect: Rect) -> Layout {
 
 fn place(node: &Node, rect: Rect, path: String, out: &mut Layout) {
     match node {
-        Node::Leaf(panel) => out.panels.push((*panel, rect)),
+        Node::Leaf(panel) => {
+            out.panels.push((*panel, rect));
+            out.areas.push(Area { path, rect, tabs: vec![*panel], active: 0 });
+        }
+        Node::Tabs { tabs, active } => {
+            let active = (*active).min(tabs.len().saturating_sub(1));
+            if let Some(panel) = tabs.get(active) {
+                out.panels.push((*panel, rect));
+            }
+            out.areas.push(Area { path, rect, tabs: tabs.clone(), active });
+        }
         Node::Split { axis, ratio, a, b } => {
             let (ma, mb) = (a.min_size(), b.min_size());
             let (first, second, edge, min_a, min_b) = match axis {
@@ -204,13 +268,157 @@ fn grab_rect(splitter: &Splitter) -> Rect {
     }
 }
 
-/// Register every splitter of this frame's layout and apply a drag to the
-/// split it belongs to. Call after the panels are drawn, so a splitter's band
-/// sits above the panel edges it overlaps. Returns whether a splitter drag
-/// finished this frame (the moment to persist the layout).
-pub fn interact(ui: &mut egui::Ui, root: &mut Node, splitters: &[Splitter]) -> bool {
-    let mut released = false;
-    for splitter in splitters {
+/// Where a tab dropped at `pointer` lands in `area`: `None` outside it,
+/// [`Zone::Center`] on its tab strip or in its middle, otherwise the side
+/// whose [`EDGE_BAND`] the pointer is in (the nearest side when two are).
+pub fn zone_at(area: Rect, pointer: Pos2) -> Option<Zone> {
+    if !area.contains(pointer) || area.width() <= 0.0 || area.height() <= 0.0 {
+        return None;
+    }
+    if pointer.y < area.min.y + TAB_H {
+        return Some(Zone::Center);
+    }
+    let fx = (pointer.x - area.min.x) / area.width();
+    let fy = (pointer.y - area.min.y) / area.height();
+    let sides = [(fx, Zone::Left), (1.0 - fx, Zone::Right), (fy, Zone::Top), (1.0 - fy, Zone::Bottom)];
+    let (distance, zone) = sides.into_iter().fold((f32::INFINITY, Zone::Center), |best, side| if side.0 < best.0 { side } else { best });
+    Some(if distance < EDGE_BAND { zone } else { Zone::Center })
+}
+
+/// `node` without `panel`: a tab group that loses all but one panel becomes
+/// a leaf, and a split that loses one side becomes the other. `None` when
+/// nothing is left.
+fn remove(node: Node, panel: PanelId) -> Option<Node> {
+    match node {
+        Node::Leaf(p) => (p != panel).then_some(Node::Leaf(p)),
+        Node::Tabs { tabs, active } => {
+            let shown = tabs.get(active).copied();
+            let rest: Vec<PanelId> = tabs.into_iter().filter(|p| *p != panel).collect();
+            match rest.len() {
+                0 => None,
+                1 => Some(Node::Leaf(rest[0])),
+                _ => {
+                    let active = shown.and_then(|shown| rest.iter().position(|p| *p == shown)).unwrap_or(0);
+                    Some(Node::Tabs { tabs: rest, active })
+                }
+            }
+        }
+        Node::Split { axis, ratio, a, b } => match (remove(*a, panel), remove(*b, panel)) {
+            (Some(a), Some(b)) => Some(split(axis, ratio, a, b)),
+            (Some(only), None) | (None, Some(only)) => Some(only),
+            (None, None) => None,
+        },
+    }
+}
+
+/// Put `panel` into the area holding `target`, as `zone` says. Returns
+/// whether it found the area.
+fn insert(node: &mut Node, target: PanelId, panel: PanelId, zone: Zone) -> bool {
+    if let Node::Split { a, b, .. } = node {
+        return insert(a, target, panel, zone) || insert(b, target, panel, zone);
+    }
+    if !node.holds(target) {
+        return false;
+    }
+    let area = std::mem::replace(node, Node::Leaf(panel));
+    *node = match (zone, area) {
+        (Zone::Center, Node::Leaf(existing)) => Node::Tabs { tabs: vec![existing, panel], active: 1 },
+        (Zone::Center, Node::Tabs { mut tabs, .. }) => {
+            tabs.push(panel);
+            let active = tabs.len() - 1;
+            Node::Tabs { tabs, active }
+        }
+        (Zone::Left, area) => split(Axis::Row, 0.5, Node::Leaf(panel), area),
+        (Zone::Right, area) => split(Axis::Row, 0.5, area, Node::Leaf(panel)),
+        (Zone::Top, area) => split(Axis::Column, 0.5, Node::Leaf(panel), area),
+        (Zone::Bottom, area) => split(Axis::Column, 0.5, area, Node::Leaf(panel)),
+        (Zone::Center, split_node) => split_node,
+    };
+    true
+}
+
+/// The tree after dropping `panel`'s tab on the area showing `target` in
+/// `zone`, or `None` when the drop changes nothing: a lone panel dropped on
+/// its own area, or a tab dropped in the middle of the group it is already
+/// in.
+pub fn move_panel(root: &Node, panel: PanelId, target: PanelId, zone: Zone) -> Option<Node> {
+    let own_area = target == panel || area_of(root, target).is_some_and(|area| area.holds(panel));
+    if own_area {
+        let alone = area_of(root, panel).is_some_and(|area| matches!(area, Node::Leaf(_)));
+        if alone || zone == Zone::Center {
+            return None;
+        }
+    }
+    let mut tree = remove(root.clone(), panel)?;
+    // Dropping on an edge of the panel's own group splits what is left of
+    // that group, so aim at a panel that stayed in it.
+    let anchor = if target == panel { area_of(root, panel).and_then(|area| first_other(area, panel))? } else { target };
+    insert(&mut tree, anchor, panel, zone).then_some(tree)
+}
+
+/// The leaf or tab group holding `panel`.
+fn area_of(node: &Node, panel: PanelId) -> Option<&Node> {
+    match node {
+        Node::Split { a, b, .. } => area_of(a, panel).or_else(|| area_of(b, panel)),
+        area => area.holds(panel).then_some(area),
+    }
+}
+
+fn first_other(area: &Node, panel: PanelId) -> Option<PanelId> {
+    match area {
+        Node::Tabs { tabs, .. } => tabs.iter().copied().find(|p| *p != panel),
+        _ => None,
+    }
+}
+
+/// Paint every area's tab strip, register its tabs, register every splitter,
+/// and apply this frame's splitter drags, tab clicks and tab drops to
+/// `root`. Call after the panels are drawn, so the splitter bands sit above
+/// the panel edges they overlap. Returns whether the tree changed in a way
+/// worth persisting: a finished splitter drag, a tab brought forward, or a
+/// tab dropped somewhere new.
+pub fn interact(ui: &mut egui::Ui, root: &mut Node, layout: &Layout) -> bool {
+    let mut changed = false;
+    let mut dropped: Option<(PanelId, Pos2)> = None;
+    for area in &layout.areas {
+        let strip = Rect::from_min_max(area.rect.min, pos2(area.rect.max.x, (area.rect.min.y + TAB_H).min(area.rect.max.y)));
+        ui.painter().rect_filled(strip, 0.0, crate::ui::BG_HEADER);
+        ui.painter().hline(strip.x_range(), strip.max.y - 0.5, egui::Stroke::new(1.0, crate::ui::LINE_DARK));
+        let mut x = strip.min.x;
+        for (index, panel) in area.tabs.iter().enumerate() {
+            let active = index == area.active;
+            let font = egui::FontId::proportional(11.0);
+            let colour = if active { crate::ui::TEXT_HI } else { crate::ui::TEXT_LO };
+            let galley = ui.painter().layout_no_wrap(panel.title().to_string(), font, colour);
+            let width = (galley.size().x + 20.0).min((strip.max.x - x).max(0.0));
+            let tab = Rect::from_min_max(pos2(x, strip.min.y), pos2(x + width, strip.max.y));
+            x += width;
+            if active {
+                ui.painter().rect_filled(tab, 0.0, crate::ui::BG_PANEL);
+                ui.painter().hline(tab.x_range(), tab.min.y + 1.0, egui::Stroke::new(2.0, crate::ui::ACCENT));
+            }
+            ui.painter().galley(pos2(tab.min.x + 10.0, tab.center().y - galley.size().y / 2.0), galley, colour);
+            let response = ui.interact(tab, egui::Id::new(format!("ff-dock-tab-{}", panel.key())), egui::Sense::click_and_drag());
+            if response.clicked()
+                && !active
+                && let Some(Node::Tabs { active: shown, .. }) = root.at_path_mut(&area.path)
+            {
+                *shown = index;
+                changed = true;
+            }
+            if response.dragged()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                paint_drop_target(ui, layout, pointer);
+            }
+            if response.drag_stopped()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                dropped = Some((*panel, pointer));
+            }
+        }
+    }
+    for splitter in &layout.splitters {
         let rect = grab_rect(splitter);
         let id = egui::Id::new(format!("ff-dock-split-{}", splitter.path));
         let cursor = match splitter.axis {
@@ -232,9 +440,41 @@ pub fn interact(ui: &mut egui::Ui, root: &mut Node, splitters: &[Splitter]) -> b
                 *ratio = ratio_at(splitter, pointer);
             }
         }
-        released |= response.drag_stopped();
+        changed |= response.drag_stopped();
     }
-    released
+    if let Some((panel, pointer)) = dropped
+        && let Some((target, zone)) = drop_target(layout, pointer)
+        && let Some(tree) = move_panel(root, panel, target, zone)
+    {
+        *root = tree;
+        changed = true;
+    }
+    changed
+}
+
+/// The area under `pointer` (by the panel it shows) and the zone in it.
+fn drop_target(layout: &Layout, pointer: Pos2) -> Option<(PanelId, Zone)> {
+    layout.areas.iter().find_map(|area| {
+        let zone = zone_at(area.rect, pointer)?;
+        Some((*area.tabs.get(area.active)?, zone))
+    })
+}
+
+/// While a tab is dragged, shade where it would land, above the panels.
+fn paint_drop_target(ui: &egui::Ui, layout: &Layout, pointer: Pos2) {
+    let Some(area) = layout.areas.iter().find(|area| area.rect.contains(pointer)) else { return };
+    let Some(zone) = zone_at(area.rect, pointer) else { return };
+    let r = area.rect;
+    let shade = match zone {
+        Zone::Center => r,
+        Zone::Left => Rect::from_min_max(r.min, pos2(r.center().x, r.max.y)),
+        Zone::Right => Rect::from_min_max(pos2(r.center().x, r.min.y), r.max),
+        Zone::Top => Rect::from_min_max(r.min, pos2(r.max.x, r.center().y)),
+        Zone::Bottom => Rect::from_min_max(pos2(r.min.x, r.center().y), r.max),
+    };
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("ff-dock-drop")));
+    painter.rect_filled(shade, 0.0, crate::ui::ACCENT.gamma_multiply(0.25));
+    painter.rect_stroke(shade, 0.0, egui::Stroke::new(1.0, crate::ui::ACCENT), egui::StrokeKind::Inside);
 }
 
 #[cfg(test)]
@@ -332,6 +572,62 @@ mod tests {
                 assert!(rect.width() >= min.x && rect.height() >= min.y, "{ws:?}: {panel:?} is {:?}, below {min:?}", rect.size());
             }
         }
+    }
+
+    #[test]
+    fn a_drop_zone_is_the_nearest_edge_band_or_the_middle() {
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
+        assert_eq!(zone_at(area, pos2(200.0, 150.0)), Some(Zone::Center));
+        assert_eq!(zone_at(area, pos2(200.0, 10.0)), Some(Zone::Center), "the tab strip stacks");
+        assert_eq!(zone_at(area, pos2(20.0, 150.0)), Some(Zone::Left));
+        assert_eq!(zone_at(area, pos2(390.0, 150.0)), Some(Zone::Right));
+        assert_eq!(zone_at(area, pos2(200.0, 50.0)), Some(Zone::Top));
+        assert_eq!(zone_at(area, pos2(200.0, 290.0)), Some(Zone::Bottom));
+        assert_eq!(zone_at(area, pos2(30.0, 280.0)), Some(Zone::Bottom), "the nearer of two bands");
+        assert_eq!(zone_at(area, pos2(500.0, 150.0)), None);
+    }
+
+    #[test]
+    fn moving_a_panel_stacks_splits_and_collapses() {
+        use PanelId as P;
+        let root = Node::editing();
+        // Stack the inspector on the media bin: its column closes.
+        let stacked = move_panel(&root, P::Inspector, P::MediaBin, Zone::Center).expect("a move");
+        assert_eq!(
+            stacked,
+            split(
+                Axis::Row,
+                0.2,
+                split(Axis::Column, 0.46, Node::Leaf(P::SourceMonitor), Node::Tabs { tabs: vec![P::MediaBin, P::Inspector], active: 1 }),
+                split(Axis::Column, 0.693_627, Node::Leaf(P::ProgramMonitor), Node::Leaf(P::Timeline)),
+            )
+        );
+        // Split it back out of its group, to the group's right.
+        let back = move_panel(&stacked, P::Inspector, P::Inspector, Zone::Right).expect("a split of its own group");
+        assert_eq!(
+            back,
+            split(
+                Axis::Row,
+                0.2,
+                split(Axis::Column, 0.46, Node::Leaf(P::SourceMonitor), split(Axis::Row, 0.5, Node::Leaf(P::MediaBin), Node::Leaf(P::Inspector))),
+                split(Axis::Column, 0.693_627, Node::Leaf(P::ProgramMonitor), Node::Leaf(P::Timeline)),
+            )
+        );
+        assert_eq!(move_panel(&root, P::Timeline, P::Timeline, Zone::Left), None, "a lone panel on its own edge");
+        assert_eq!(move_panel(&stacked, P::Inspector, P::MediaBin, Zone::Center), None, "into the group it is in");
+    }
+
+    #[test]
+    fn a_tab_group_lays_out_its_active_panel_and_one_area() {
+        use PanelId as P;
+        let root = split(Axis::Row, 0.5, Node::Tabs { tabs: vec![P::MediaBin, P::Inspector], active: 1 }, Node::Leaf(P::Timeline));
+        let layout = layout(&root, body(1600.0, 816.0));
+        let shown: Vec<PanelId> = layout.panels.iter().map(|(p, _)| *p).collect();
+        assert_eq!(shown, vec![P::Inspector, P::Timeline], "only the active tab draws");
+        assert_eq!(layout.areas.len(), 2);
+        assert_eq!(layout.areas[0].tabs, vec![P::MediaBin, P::Inspector]);
+        assert_eq!(root.min_size().y, 200.0, "the tallest minimum of the group and its neighbour");
+        assert_eq!(content_rect(layout.areas[1].rect).min.y, layout.areas[1].rect.min.y + TAB_H);
     }
 
     #[test]
