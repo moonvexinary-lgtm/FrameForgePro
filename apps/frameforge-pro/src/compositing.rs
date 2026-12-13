@@ -8,18 +8,22 @@ use filmcraft_project::{ItemId, ItemKind};
 use crate::app::App;
 use crate::ui;
 
-pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
-    let item = app.selected_clip().map(|(_, item)| item).or(app.effects_item).or_else(|| first_composed_item(app));
+/// The item the Compositing workspace shows: the selected clip's, one picked
+/// by hand, or the first item with a composition.
+fn current_item(app: &App) -> Option<ItemId> {
+    app.selected_clip().map(|(_, item)| item).or(app.effects_item).or_else(|| first_composed_item(app))
+}
 
-    let left_w = 320.0_f32.clamp(260.0, (body.width() - 560.0).max(260.0));
-    let right_w = 400.0_f32.clamp(300.0, (body.width() - left_w - 360.0).max(300.0));
-    let left = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + left_w, body.max.y));
-    let right = egui::Rect::from_min_max(egui::pos2(body.max.x - right_w, body.min.y), body.max);
-    let centre = egui::Rect::from_min_max(egui::pos2(left.max.x, body.min.y), egui::pos2(right.min.x, body.max.y));
+/// The composed-media list, as a dock panel (T93).
+pub(crate) fn media_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    let item = current_item(app);
+    media_browser(app, ui, rect, item);
+}
 
-    media_browser(app, ui, left, item);
-    let _ = crate::edit::monitor_panel(app, ui, centre);
-    layer_panel(app, ui, right, item);
+/// The composition's layer list, as a dock panel (T93).
+pub(crate) fn layers_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    let item = current_item(app);
+    layer_panel(app, ui, rect, item);
 }
 
 fn first_composed_item(app: &App) -> Option<ItemId> {

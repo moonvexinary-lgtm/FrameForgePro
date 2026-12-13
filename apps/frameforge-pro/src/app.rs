@@ -23,7 +23,7 @@ use crate::ui;
 /// The workspaces, in the order the design's tab strip uses. Editing, Effects,
 /// Color and Audio are the original engine workspaces; Compositing, Text &
 /// Graphics and Masking are first-class screens over the same document.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Workspace {
     Edit,
     Effects,
@@ -167,9 +167,9 @@ pub struct App {
     pub transition_frames: u32,
     /// Where the transition sits relative to the cut (center by default).
     pub transition_align: filmcraft_project::TransitionAlign,
-    /// The Editing workspace's dock layout (session state; saved layouts
-    /// are a later step).
-    pub edit_layout: crate::dock::Node,
+    /// Each workspace's dock layout, made from its default on first show
+    /// (session state; saved layouts are a later step).
+    pub layouts: HashMap<Workspace, crate::dock::Node>,
     pub project_tab: ProjectTab,
     pub inspector_tab: InspectorTab,
     pub media_search: String,
@@ -230,8 +230,6 @@ pub struct App {
     /// The colour row waiting for a click on the program monitor: the
     /// eyedropper writes the pixel under the pointer back to that parameter.
     pub color_pick: Option<crate::color::PickTarget>,
-    /// The Color workspace's stack width (draggable gutter).
-    pub color_stack_w: f32,
     /// Whether the program monitor shows the frame's alpha as greyscale
     /// instead of the picture (the matte preview). Session state only.
     pub show_alpha: bool,
@@ -322,7 +320,7 @@ impl App {
             marker_color: filmcraft_project::Label::Green,
             transition_frames: 12,
             transition_align: filmcraft_project::TransitionAlign::CenterAtCut,
-            edit_layout: crate::dock::Node::editing(),
+            layouts: HashMap::new(),
             project_tab: ProjectTab::Media,
             inspector_tab: InspectorTab::Controls,
             media_search: String::new(),
@@ -355,7 +353,6 @@ impl App {
             effect_drafts: crate::color::Drafts::default(),
             color_choice_open: None,
             color_pick: None,
-            color_stack_w: 380.0,
             show_alpha: false,
             roto: crate::roto::RotoState::default(),
             roto_engine: crate::roto_engine::RotoEngineState::default(),
@@ -1041,14 +1038,13 @@ impl App {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.top_bar(ui, top);
             match self.workspace {
-                Workspace::Edit => crate::edit::show(self, ui, body),
+                // Effects and Color keep a workspace-wide empty state, Effects
+                // its undo gesture, and Text its graphic pick; the rest are
+                // plain dock layouts (T93).
                 Workspace::Effects => crate::effects::show(self, ui, body),
                 Workspace::Color => crate::color::show(self, ui, body),
-                Workspace::Audio => crate::mixer::show(self, ui, body),
-                Workspace::Compositing => crate::compositing::show(self, ui, body),
                 Workspace::Text => crate::graphics::show(self, ui, body),
-                Workspace::Masking => crate::masking::show(self, ui, body),
-                Workspace::Export => crate::export::show(self, ui, body),
+                workspace => crate::panels::show_layout(self, ui, workspace, body),
             }
             self.status_bar(ui, status);
             // The Link Media dialog floats over whatever workspace is showing,
@@ -1376,27 +1372,6 @@ impl App {
             ui.add_space(2.0);
             ui.label(egui::RichText::new(self.timecode()).size(10.0).color(ui::ACCENT_HI));
         });
-    }
-}
-
-/// A draggable vertical gutter between two regions.
-pub fn gutter_v(ui: &mut egui::Ui, x: f32, y0: f32, y1: f32, value: &mut f32) {
-    gutter_v_id(ui, "gutter-v", x, y0, y1, value);
-}
-
-/// A draggable vertical gutter with a caller-provided identity, so several
-/// splitters can coexist in one workspace.
-pub fn gutter_v_id(ui: &mut egui::Ui, id: &'static str, x: f32, y0: f32, y1: f32, value: &mut f32) {
-    let grab = 6.0;
-    let rect = egui::Rect::from_min_max(egui::pos2(x - grab / 2.0, y0), egui::pos2(x + grab / 2.0, y1));
-    let response = ui.interact(rect, egui::Id::new(id), egui::Sense::click_and_drag());
-    if response.hovered() || response.dragged() {
-        ui.painter().rect_filled(rect, 0.0, ui::ACCENT_DIM);
-    }
-    if response.dragged()
-        && let Some(pos) = response.interact_pointer_pos()
-    {
-        *value = pos.x;
     }
 }
 

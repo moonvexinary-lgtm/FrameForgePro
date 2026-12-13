@@ -85,7 +85,7 @@ impl PickTarget {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
-    let Some((clip, _)) = app.selected_clip() else {
+    if app.selected_clip().is_none() {
         ui.painter().rect_filled(body, 0.0, crate::ui::BG_APP);
         let mut area = crate::ui::panel(ui, body, "color");
         crate::ui::panel_header(&mut area, "Color");
@@ -98,18 +98,24 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
             "FilmCraft's own video effects (Lumetri Color, ASC CDL, curves…) apply to the clip here; EffectCraft's catalog is in the Effects workspace.",
         ));
         return;
-    };
+    }
 
-    let stack_w = app.color_stack_w.clamp(280.0, body.width() - 320.0);
-    let stack = egui::Rect::from_min_max(egui::pos2(body.min.x + stack_w, body.min.y), body.max);
-    let monitor = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + stack_w, body.max.y));
-    if let Some(picture) = edit::monitor_panel(app, ui, monitor) {
+    // The monitor and the effect stack are dock panels (T93).
+    crate::panels::show_layout(app, ui, crate::app::Workspace::Color, body);
+}
+
+/// The Color workspace's program monitor with the eyedropper, as a dock panel.
+pub(crate) fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    if let Some(picture) = edit::monitor_panel(app, ui, rect) {
         pick_color(app, ui, picture);
     }
-    let mut stack_w_value = app.color_stack_w;
-    crate::app::gutter_v(ui, body.min.x + stack_w, body.min.y, body.max.y, &mut stack_w_value);
-    app.color_stack_w = stack_w_value;
-    stack_panel(app, ui, stack, clip);
+}
+
+/// The selected clip's FilmCraft effect stack, as a dock panel.
+pub(crate) fn stack(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    if let Some((clip, _)) = app.selected_clip() {
+        stack_panel(app, ui, rect, clip);
+    }
 }
 
 fn stack_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, clip: filmcraft_project::ClipId) {

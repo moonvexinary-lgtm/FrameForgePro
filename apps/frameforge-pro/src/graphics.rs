@@ -14,18 +14,20 @@ enum Shape {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
-    let clip = current_graphic(app);
-    app.graphics_clip = clip;
+    app.graphics_clip = current_graphic(app);
+    // The list, the monitor and the inspector are dock panels (T93).
+    crate::panels::show_layout(app, ui, crate::app::Workspace::Text, body);
+}
 
-    let left_w = 300.0_f32.clamp(240.0, (body.width() - 560.0).max(240.0));
-    let right_w = 380.0_f32.clamp(280.0, (body.width() - left_w - 360.0).max(280.0));
-    let left = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + left_w, body.max.y));
-    let right = egui::Rect::from_min_max(egui::pos2(body.max.x - right_w, body.min.y), body.max);
-    let centre = egui::Rect::from_min_max(egui::pos2(left.max.x, body.min.y), egui::pos2(right.min.x, body.max.y));
+/// The graphic clips list, as a dock panel.
+pub(crate) fn list_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    graphic_list(app, ui, rect);
+}
 
-    graphic_list(app, ui, left);
-    let _ = crate::edit::monitor_panel(app, ui, centre);
-    graphic_inspector(app, ui, right, clip);
+/// The selected graphic's inspector, as a dock panel.
+pub(crate) fn inspector_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    let clip = app.graphics_clip;
+    graphic_inspector(app, ui, rect, clip);
 }
 
 fn is_graphic(app: &App, clip: ClipId) -> bool {

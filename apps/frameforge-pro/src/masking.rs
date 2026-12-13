@@ -15,19 +15,30 @@ enum MaskShape {
     Rectangle,
 }
 
-pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
-    let left_w = 320.0_f32.clamp(260.0, (body.width() - 560.0).max(260.0));
-    let right_w = 380.0_f32.clamp(280.0, (body.width() - left_w - 360.0).max(280.0));
-    let left = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + left_w, body.max.y));
-    let right = egui::Rect::from_min_max(egui::pos2(body.max.x - right_w, body.min.y), body.max);
-    let centre = egui::Rect::from_min_max(egui::pos2(left.max.x, body.min.y), egui::pos2(right.min.x, body.max.y));
+/// The clip the Masking workspace edits: the selection when it is on a video
+/// track, otherwise the first video clip.
+fn current_clip(app: &App) -> Option<ClipId> {
+    app.selection.filter(|clip| on_video_track(app, *clip)).or_else(|| first_video_clip(app))
+}
 
-    let clip = app.selection.filter(|clip| on_video_track(app, *clip)).or_else(|| first_video_clip(app));
-    mask_tools(app, ui, left, clip);
-    if let Some(picture) = crate::edit::monitor_panel(app, ui, centre) {
+/// The mask tools, as a dock panel (T93).
+pub(crate) fn tools_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    let clip = current_clip(app);
+    mask_tools(app, ui, rect, clip);
+}
+
+/// The program monitor with the on-canvas mask handles, as a dock panel.
+pub(crate) fn canvas_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    if let Some(picture) = crate::edit::monitor_panel(app, ui, rect) {
+        let clip = current_clip(app);
         canvas_vertices(app, ui, picture, clip);
     }
-    mask_inspector(app, ui, right, clip);
+}
+
+/// The mask inspector, as a dock panel.
+pub(crate) fn inspector_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    let clip = current_clip(app);
+    mask_inspector(app, ui, rect, clip);
 }
 
 fn on_video_track(app: &App, clip: ClipId) -> bool {

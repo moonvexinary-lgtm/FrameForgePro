@@ -1,34 +1,61 @@
 //! The panel registry: every panel a dock layout can place, its minimum size,
 //! and the one function that draws it into the rect the dock gives it.
 //!
-//! A panel is a provider, not a layout: it draws inside its rect and never
-//! decides where it sits. The registry grows as each workspace moves onto the
-//! dock (T92 moved the Editing workspace's five panels).
+//! A panel is a provider, not a layout: it draws inside its rect, finds its
+//! own clip or item, and never decides where it sits. T92 moved the Editing
+//! workspace's five panels here; T93 moved the other seven workspaces'.
 
-use crate::app::App;
+use crate::app::{App, Workspace};
 
 /// A panel the dock can place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PanelId {
+    // Editing
     SourceMonitor,
     MediaBin,
     ProgramMonitor,
     Timeline,
     Inspector,
+    // Effects
+    EffectList,
+    EffectControls,
+    // Color
+    ColorMonitor,
+    ColorStack,
+    // Audio
+    AudioMixer,
+    // Compositing
+    CompMedia,
+    CompLayers,
+    // Text & Graphics
+    GraphicsList,
+    GraphicsInspector,
+    // Masking
+    MaskTools,
+    MaskCanvas,
+    MaskInspector,
+    // Export
+    Export,
 }
 
 impl PanelId {
     /// The smallest rect the panel is laid out in; a splitter stops here.
-    /// The floors are the old fixed layout's clamps (a 260 pt media column,
-    /// a 210 pt Source monitor, a 260 pt Program monitor, a 180 pt timeline).
+    /// The floors are the old fixed layouts' clamps.
     pub fn min_size(self) -> egui::Vec2 {
-        match self {
-            PanelId::SourceMonitor => egui::vec2(260.0, 210.0),
-            PanelId::MediaBin => egui::vec2(260.0, 160.0),
-            PanelId::ProgramMonitor => egui::vec2(320.0, 260.0),
-            PanelId::Timeline => egui::vec2(320.0, 180.0),
-            PanelId::Inspector => egui::vec2(260.0, 200.0),
-        }
+        let (w, h) = match self {
+            PanelId::SourceMonitor => (260.0, 210.0),
+            PanelId::MediaBin => (260.0, 160.0),
+            PanelId::ProgramMonitor | PanelId::MaskCanvas => (320.0, 260.0),
+            PanelId::Timeline => (320.0, 180.0),
+            PanelId::Inspector | PanelId::CompMedia | PanelId::MaskTools => (260.0, 200.0),
+            PanelId::EffectList => (220.0, 200.0),
+            PanelId::EffectControls | PanelId::CompLayers => (300.0, 200.0),
+            PanelId::ColorMonitor => (280.0, 200.0),
+            PanelId::ColorStack | PanelId::AudioMixer | PanelId::Export => (320.0, 200.0),
+            PanelId::GraphicsList => (240.0, 200.0),
+            PanelId::GraphicsInspector | PanelId::MaskInspector => (280.0, 200.0),
+        };
+        egui::vec2(w, h)
     }
 }
 
@@ -42,5 +69,32 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, panel: PanelId, rect: egui::Rect) 
         }
         PanelId::Timeline => crate::edit::timeline_panel(app, ui, rect),
         PanelId::Inspector => crate::edit::inspector_panel(app, ui, rect),
+        PanelId::EffectList => crate::effects::effect_list_panel(app, ui, rect),
+        PanelId::EffectControls => crate::effects::parameters_panel(app, ui, rect),
+        PanelId::ColorMonitor => crate::color::monitor_panel(app, ui, rect),
+        PanelId::ColorStack => crate::color::stack(app, ui, rect),
+        PanelId::AudioMixer => crate::mixer::show(app, ui, rect),
+        PanelId::CompMedia => crate::compositing::media_panel(app, ui, rect),
+        PanelId::CompLayers => crate::compositing::layers_panel(app, ui, rect),
+        PanelId::GraphicsList => crate::graphics::list_panel(app, ui, rect),
+        PanelId::GraphicsInspector => crate::graphics::inspector_panel(app, ui, rect),
+        PanelId::MaskTools => crate::masking::tools_panel(app, ui, rect),
+        PanelId::MaskCanvas => crate::masking::canvas_panel(app, ui, rect),
+        PanelId::MaskInspector => crate::masking::inspector_panel(app, ui, rect),
+        PanelId::Export => crate::export::show(app, ui, rect),
+    }
+}
+
+/// Lay `workspace` out on its dock tree in `body`: draw every panel, then
+/// register the splitters above them. The tree is made from the workspace's
+/// default the first time it is shown and kept for the session.
+pub fn show_layout(app: &mut App, ui: &mut egui::Ui, workspace: Workspace, body: egui::Rect) {
+    let root = app.layouts.entry(workspace).or_insert_with(|| crate::dock::Node::default_for(workspace));
+    let layout = crate::dock::layout(root, body);
+    for (panel, rect) in &layout.panels {
+        show(app, ui, *panel, *rect);
+    }
+    if let Some(root) = app.layouts.get_mut(&workspace) {
+        crate::dock::interact(ui, root, &layout.splitters);
     }
 }

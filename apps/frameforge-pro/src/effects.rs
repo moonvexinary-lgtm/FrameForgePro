@@ -432,11 +432,14 @@ fn edit_point(app: &mut App, item: ItemId, effect: usize, param: &frameforge_bri
     });
 }
 
+/// What the Effects workspace edits: the selected clip's media item, or one
+/// picked by hand.
+pub(crate) fn current_item(app: &App) -> Option<ItemId> {
+    app.selected_clip().map(|(_, item)| item).or(app.effects_item)
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
-    // What the workspace edits: the selected clip's media item, or one picked
-    // by hand.
-    let effective_item = app.selected_clip().map(|(_, item)| item).or(app.effects_item);
-    let Some(item) = effective_item else {
+    let Some(item) = current_item(app) else {
         app.history.end_gesture(false);
         ui.painter().rect_filled(body, 0.0, crate::ui::BG_APP);
         let mut area = crate::ui::panel(ui, body, "fx-pick");
@@ -471,17 +474,29 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
     let gesture = app.history.begin_gesture(pressed);
     let before = app.compositions.get(&item).cloned();
 
-    let list_w = 300.0_f32.clamp(220.0, body.width() - 300.0);
-    let list = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + list_w, body.max.y));
-    let params = egui::Rect::from_min_max(egui::pos2(body.min.x + list_w, body.min.y), body.max);
-    effect_list(app, ui, list, item);
-    parameters(app, ui, params, item);
+    // The effect list and the parameters are dock panels (T93); the gesture
+    // snapshot above and below spans both.
+    crate::panels::show_layout(app, ui, crate::app::Workspace::Effects, body);
 
     let after = app.compositions.get(&item).cloned();
     if before != after {
         app.record_comp_change(item, before, after, gesture);
     }
     app.history.end_gesture(dragging);
+}
+
+/// The Effects workspace's applied-effect list, as a dock panel.
+pub(crate) fn effect_list_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    if let Some(item) = current_item(app) {
+        effect_list(app, ui, rect, item);
+    }
+}
+
+/// The Effects workspace's parameter panel, as a dock panel.
+pub(crate) fn parameters_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+    if let Some(item) = current_item(app) {
+        parameters(app, ui, rect, item);
+    }
 }
 
 fn effect_list(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect, item: ItemId) {

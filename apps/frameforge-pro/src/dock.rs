@@ -12,11 +12,14 @@
 //! `ff-dock-split-{path}`, where the path is `r` for the root and one `a`
 //! (left/top) or `b` (right/bottom) per level below it.
 //!
+//! Every workspace has its own tree ([`Node::default_for`], T93).
+//!
 //! v1 scope (T92): splits only, docked only. Tabs, tab drops, floating
 //! windows and saved layouts are later steps.
 
 use egui::{Rect, Vec2, pos2, vec2};
 
+use crate::app::Workspace;
 use crate::panels::PanelId;
 
 /// The width of a splitter's grab band, centred on its edge.
@@ -61,6 +64,30 @@ impl Node {
                 Node::Leaf(PanelId::Inspector),
             ),
         )
+    }
+
+    /// A workspace's default layout. Each reproduces the workspace's old
+    /// fixed layout at 1600x816.
+    pub fn default_for(workspace: Workspace) -> Node {
+        use PanelId as P;
+        let leaf = Node::Leaf;
+        match workspace {
+            Workspace::Edit => Node::editing(),
+            // A 300 pt effect list beside the parameters.
+            Workspace::Effects => split(Axis::Row, 0.1875, leaf(P::EffectList), leaf(P::EffectControls)),
+            // A 380 pt monitor beside the effect stack.
+            Workspace::Color => split(Axis::Row, 0.2375, leaf(P::ColorMonitor), leaf(P::ColorStack)),
+            Workspace::Audio => leaf(P::AudioMixer),
+            // 320 pt media, the monitor, a 400 pt layer list.
+            Workspace::Compositing => split(Axis::Row, 0.2, leaf(P::CompMedia), split(Axis::Row, 0.6875, leaf(P::ProgramMonitor), leaf(P::CompLayers))),
+            // A 300 pt list, the monitor, a 380 pt inspector.
+            Workspace::Text => {
+                split(Axis::Row, 0.1875, leaf(P::GraphicsList), split(Axis::Row, 0.707_692_3, leaf(P::ProgramMonitor), leaf(P::GraphicsInspector)))
+            }
+            // 320 pt tools, the canvas, a 380 pt inspector.
+            Workspace::Masking => split(Axis::Row, 0.2, leaf(P::MaskTools), split(Axis::Row, 0.703_125, leaf(P::MaskCanvas), leaf(P::MaskInspector))),
+            Workspace::Export => leaf(P::Export),
+        }
     }
 
     /// The smallest rect this subtree can be laid out in without a panel
@@ -271,6 +298,36 @@ mod tests {
         assert!((ratio_at(root, -50.0) * 1600.0 - 260.0).abs() < 0.01, "the media column's 260 pt floor");
         // The right side needs Program/Timeline (320) plus the inspector (260).
         assert!((ratio_at(root, 1590.0) * 1600.0 - (1600.0 - 580.0)).abs() < 0.01, "the right side's 580 pt floor");
+    }
+
+    #[test]
+    fn every_workspace_default_reproduces_its_old_widths_and_fits_1280_by_720() {
+        let wide = body(1600.0, 816.0);
+        let widths = |ws: Workspace| -> Vec<(PanelId, f32)> { layout(&Node::default_for(ws), wide).panels.iter().map(|(p, r)| (*p, r.width())).collect() };
+        assert_eq!(widths(Workspace::Effects), vec![(PanelId::EffectList, 300.0), (PanelId::EffectControls, 1300.0)]);
+        assert_eq!(widths(Workspace::Color), vec![(PanelId::ColorMonitor, 380.0), (PanelId::ColorStack, 1220.0)]);
+        assert_eq!(widths(Workspace::Compositing), vec![(PanelId::CompMedia, 320.0), (PanelId::ProgramMonitor, 880.0), (PanelId::CompLayers, 400.0)]);
+        assert_eq!(widths(Workspace::Text), vec![(PanelId::GraphicsList, 300.0), (PanelId::ProgramMonitor, 920.0), (PanelId::GraphicsInspector, 380.0)]);
+        assert_eq!(widths(Workspace::Masking), vec![(PanelId::MaskTools, 320.0), (PanelId::MaskCanvas, 900.0), (PanelId::MaskInspector, 380.0)]);
+        assert_eq!(widths(Workspace::Audio), vec![(PanelId::AudioMixer, 1600.0)]);
+        assert_eq!(widths(Workspace::Export), vec![(PanelId::Export, 1600.0)]);
+
+        let small = body(1280.0, 636.0);
+        for ws in [
+            Workspace::Edit,
+            Workspace::Effects,
+            Workspace::Color,
+            Workspace::Audio,
+            Workspace::Compositing,
+            Workspace::Text,
+            Workspace::Masking,
+            Workspace::Export,
+        ] {
+            for (panel, rect) in layout(&Node::default_for(ws), small).panels {
+                let min = panel.min_size();
+                assert!(rect.width() >= min.x && rect.height() >= min.y, "{ws:?}: {panel:?} is {:?}, below {min:?}", rect.size());
+            }
+        }
     }
 
     #[test]

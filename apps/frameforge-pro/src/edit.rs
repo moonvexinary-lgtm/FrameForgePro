@@ -1256,17 +1256,6 @@ fn placement_params(media: ItemId, sequence: ItemId, plan: &Placement) -> serde_
     params
 }
 
-pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
-    // The Editing workspace is a dock layout (T92): the tree decides each
-    // panel's rect, the panels draw inside it, and the splitters are
-    // registered last so their bands sit above the panel edges.
-    let layout = crate::dock::layout(&app.edit_layout, body);
-    for (panel, rect) in &layout.panels {
-        crate::panels::show(app, ui, *panel, *rect);
-    }
-    crate::dock::interact(ui, &mut app.edit_layout, &layout.splitters);
-}
-
 /// Generators the engine has commands for (undoable, with the registry's
 /// validation and defaults).
 fn add_generator(app: &mut App, command: &str) {
