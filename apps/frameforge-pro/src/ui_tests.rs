@@ -4375,3 +4375,100 @@ fn the_single_panel_workspaces_fill_the_body_through_the_dock() {
     assert!(h.rect_of(egui::Id::new("ff-export-audio")).is_some(), "the export panel is laid out");
     assert!(h.rect_of(root).is_none(), "one panel has no splitter");
 }
+
+// ---- saved dock layouts ------------------------------------------------------
+
+/// A `layouts.json` path in a fresh scratch folder (the file does not exist).
+fn layout_file(name: &str) -> PathBuf {
+    scratch(&format!("layouts-{name}")).join("layouts.json")
+}
+
+/// The x of the Editing layout's root splitter on the last frame.
+fn edit_column_x(h: &Harness) -> f32 {
+    h.rect_of(egui::Id::new("ff-dock-split-r")).expect("the Editing root splitter is laid out").center().x
+}
+
+#[test]
+fn a_dragged_split_is_saved_to_layouts_json_and_restored_on_the_next_start() {
+    let path = layout_file("roundtrip");
+    let (mut h, _) = seeded();
+    h.app.load_layouts(path.clone());
+    assert!(!path.exists(), "a first start with no file writes nothing until a layout changes");
+
+    drag_splitter(&mut h, egui::Id::new("ff-dock-split-r"), Vec2::new(80.0, 0.0));
+    assert!((edit_column_x(&h) - 400.0).abs() <= 1.0, "the drag moved the column edge to 400");
+    assert!(path.exists(), "releasing the splitter wrote the layouts file");
+
+    let mut app = App::new();
+    app.load_layouts(path.clone());
+    let mut restarted = Harness::new(app);
+    restarted.frame(Vec::new());
+    assert!((edit_column_x(&restarted) - 400.0).abs() <= 1.0, "the next start restored the column at {}", edit_column_x(&restarted));
+}
+
+#[test]
+fn a_corrupt_layouts_file_falls_back_to_the_defaults_with_a_notice_and_is_kept() {
+    let cases = [
+        ("not-json", "{ this is not json"),
+        ("future-version", r#"{"version": 99, "workspaces": {}, "saved": []}"#),
+        ("unknown-panel", r#"{"version": 1, "workspaces": {"edit": {"panel": "no-such-panel"}}, "saved": []}"#),
+        (
+            "panel-twice",
+            r#"{"version": 1, "workspaces": {"edit": {"split": "row", "ratio": 0.5, "a": {"panel": "timeline"}, "b": {"panel": "timeline"}}}, "saved": []}"#,
+        ),
+        (
+            "bad-ratio",
+            r#"{"version": 1, "workspaces": {"edit": {"split": "row", "ratio": 7, "a": {"panel": "timeline"}, "b": {"panel": "inspector"}}}, "saved": []}"#,
+        ),
+    ];
+    for (case, text) in cases {
+        let path = layout_file(case);
+        std::fs::write(&path, text).expect("write the bad file");
+
+        let mut app = App::new();
+        app.load_layouts(path.clone());
+        assert!(app.status.contains("default layouts"), "{case}: the status says the defaults are in use: {}", app.status);
+        let kept = path.with_file_name("layouts.json.corrupt");
+        assert_eq!(std::fs::read_to_string(&kept).ok().as_deref(), Some(text), "{case}: the unreadable file is kept beside it");
+        assert!(!path.exists(), "{case}: the bad file is moved aside, not left to be overwritten");
+
+        let mut h = Harness::new(app);
+        h.frame(Vec::new());
+        assert!((edit_column_x(&h) - 320.0).abs() <= 1.0, "{case}: the Editing layout is the default");
+    }
+}
+
+#[test]
+fn save_layout_as_load_and_reset_restore_a_workspace_layout_across_a_restart() {
+    let path = layout_file("named");
+    let (mut h, _) = seeded();
+    h.app.load_layouts(path.clone());
+    drag_splitter(&mut h, egui::Id::new("ff-dock-split-r"), Vec2::new(80.0, 0.0));
+
+    h.app.save_layout_as("Wide bin");
+    h.app.reset_workspace_layout();
+    h.frame(Vec::new());
+    assert!((edit_column_x(&h) - 320.0).abs() <= 1.0, "Reset Workspace restored the default column");
+
+    let index = h.app.saved_layouts.iter().position(|saved| saved.name == "Wide bin").expect("Save Layout As kept the layout");
+    h.app.load_saved_layout(index);
+    h.frame(Vec::new());
+    assert!((edit_column_x(&h) - 400.0).abs() <= 1.0, "Load Layout brought the saved column back");
+
+    let mut app = App::new();
+    app.load_layouts(path);
+    assert!(app.saved_layouts.iter().any(|saved| saved.name == "Wide bin"), "the named layout survives a restart");
+}
+
+#[test]
+fn view_reset_workspace_in_the_menu_restores_the_default_split() {
+    let (mut h, _) = seeded();
+    drag_splitter(&mut h, egui::Id::new("ff-dock-split-r"), Vec2::new(80.0, 0.0));
+    assert!((edit_column_x(&h) - 400.0).abs() <= 1.0, "the drag moved the column first");
+
+    h.click(egui::Id::new("ff-menu-view"));
+    h.frame(Vec::new());
+    h.click(egui::Id::new("ff-view-reset-layout"));
+    h.frame(Vec::new());
+    assert!((edit_column_x(&h) - 320.0).abs() <= 1.0, "View > Reset Workspace restored 320, not {}", edit_column_x(&h));
+}
