@@ -905,21 +905,6 @@ impl App {
         }
     }
 
-    /// Space: start playback from the playhead, or stop it. A no-op with no
-    /// sequence open.
-    pub(crate) fn toggle_playback(&mut self) {
-        if self.sequence().is_none() {
-            return;
-        }
-        if self.playing {
-            self.stop_playback();
-        } else {
-            self.playing = true;
-            self.last = None;
-            self.start_playback();
-        }
-    }
-
     pub(crate) fn stop_playback(&mut self) {
         self.player.stop();
         self.playing = false;
