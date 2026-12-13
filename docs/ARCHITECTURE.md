@@ -602,6 +602,26 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T90 - type a level into the Audio mixer's dB readout (CI-verified, run 48934936771)
+
+Each strip's level readout under the fader was a plain label, so naming a
+value precisely meant hitting it with the fader and reading back the result.
+The readout is now an egui `DragValue` - drag it to trim, or click it and
+type - carrying `ff-mix-db-{index}` on a track and `ff-mix-db-master` on the
+Mix. It writes through `mixer.setStrip` exactly like the fader, and
+`update_while_editing(false)` means one Enter is one undo step instead of one
+write per keystroke.
+
+- **Test**: `ui_tests::the_audio_mixer_level_readout_takes_a_typed_value`
+  clicks the first track's readout, types `-6.0`, presses Enter and checks the
+  document's `volume_db` is exactly -6.0, then one Ctrl+Z returns it to unity.
+- **History**: red `e4f89c2` failed on exactly that (run 48933313142: the
+  mixer strip has an editable dB readout); green `3b29bb7` (run 48934936771).
+- **Limits**: dragging a readout writes per frame, the same as dragging the
+  fader; only the typed path waits for Enter.
+- **CI**: run 48934936771 - fmt, clippy `-D warnings`, check, **221 tests**,
+  release build and the binary self-test.
+
 ## T89 - detent the Audio mixer's pan at centre (CI-verified, run 48928211395)
 
 A pan within six units of centre now lands exactly on zero before the
@@ -3681,6 +3701,7 @@ with a real, user-installed runtime.
 | T60 | Wheel offsets from the Color panel: the shadow, midtone and highlight rows take an x and a y field (`ff-color-wheel-x/y-<param>`) and a `Set` chip writing `[x, y]` through `effects.setParam` (at the playhead when animated), sharing the point row's coordinate parser; a UI test writes 0.5, -0.25 on `lumetri/wheel_shadows`, undoes it to neutral, and refuses a word. The green run first failed because the row sits below the parameter list's fold and egui clips clicks to the scroll viewport, so the harness gained `interact_rect_of` and `scroll_into_view` (6-point wheel steps, pointer held near the top) and the test scrolls to the row | CI-verified, run 46190968765 |
 | T61 | Curve parameters from the Color panel: one field (`ff-color-curve-<param>`) spells `[x, y]` points as `x,y` pairs and a `Set` chip writes the array through `effects.setParam`; both coordinates must be finite and in 0..1 with x rising, an empty field is an empty curve, and anything else is refused with a status naming the spelling rather than letting the engine filter points silently; a UI test writes three points on `lumetri/curve_luma`, undoes to the identity, refuses a descending curve and clears to empty, scrolling to the row first | CI-verified, run 46804505962 |
 | T62 | Keyframes on point and wheel rows: the Color panel's stopwatch gate gains `Point` and `Wheel` (both animatable in the project crate) and the key chip spells a `Vec2` key as `x,y` instead of the old `as_f64()` fallback that printed `×0.0`; a UI test keys `motion/position` at 0 s and 2 s, writes 20, 6 on the 2 s key, deletes and undoes the 0 s key, and keys `lumetri/wheel_shadows`, while a unit test pins the scalar, `x,y` and hex chip spellings | CI-verified, run 46810643163 |
+| T90 | The Audio mixer's per-strip level readout becomes an editable `DragValue` (`ff-mix-db-{index}`, `ff-mix-db-master`) writing `mixer.setStrip`, with a typed value committed on Enter as one undo step; a UI test types -6.0 into the first track's readout and undoes it | CI-verified, run `48934936771` |
 | T89 | The Audio mixer's pan rail snaps a near-centre pan to exactly 0 (±6 units) before the `mixer.setStrip` write, writes nothing when the snap changes nothing, and draws its own readout instead of egui's numeric box; a UI test clicks two points right of the rail's centre, reads 0, undoes it and clicks 25 points left to check a real pan | CI-verified, run `48928211395` |
 | T88 | The Compositing workspace's layer panel controls get `ff-comp-add-text`, `ff-comp-add-solid`, `ff-comp-layer-{index}`, `ff-comp-video-{index}`, `ff-comp-hide` and `ff-comp-remove` ids; a UI test adds a text layer, adds a solid, hides it and removes it, each with one Ctrl+Z | CI-verified, run `48280556713` |
 | T87 | The Audio mixer's faders and pan sliders get `ff-mix-vol-{index}`, `ff-mix-pan-{index}` and `ff-mix-vol-master` hover ids; a UI test sets a track's level, its pan and the master level from the rails and undoes each with one Ctrl+Z | CI-verified, run `48234952141` |
