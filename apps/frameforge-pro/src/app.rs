@@ -241,6 +241,8 @@ pub struct App {
     /// The model-independent rotoscoping engine panel: backend choice, the model
     /// manager and the runtime report. Session state only.
     pub roto_engine: crate::roto_engine::RotoEngineState,
+    /// The keyboard map every shortcut is read through.
+    pub keymap: crate::keymap::Keymap,
     /// When the last recovery autosave was written (shown in the status bar).
     pub autosaved_at: Option<Instant>,
     /// Throttles autosave writes.
@@ -359,6 +361,7 @@ impl App {
             show_alpha: false,
             roto: crate::roto::RotoState::default(),
             roto_engine: crate::roto_engine::RotoEngineState::default(),
+            keymap: crate::keymap::Keymap::defaults(),
             autosaved_at: None,
             last_autosave: Instant::now(),
         };
@@ -902,6 +905,21 @@ impl App {
         }
     }
 
+    /// Space: start playback from the playhead, or stop it. A no-op with no
+    /// sequence open.
+    pub(crate) fn toggle_playback(&mut self) {
+        if self.sequence().is_none() {
+            return;
+        }
+        if self.playing {
+            self.stop_playback();
+        } else {
+            self.playing = true;
+            self.last = None;
+            self.start_playback();
+        }
+    }
+
     pub(crate) fn stop_playback(&mut self) {
         self.player.stop();
         self.playing = false;
@@ -981,173 +999,15 @@ impl App {
             ui.ctx().request_repaint();
         }
 
-        // Transport keys everywhere: Space, Ctrl+Z / Ctrl+Shift+Z, Delete,
-        // Ctrl+K (add edit on all tracks), Ctrl+S / Ctrl+Shift+S (save). The
-        // marker and Source keys are Edit-workspace only and stand down while a
-        // text field has focus (they would otherwise fire while typing).
-        let in_edit = self.workspace == Workspace::Edit;
-        let typing = ui.ctx().egui_wants_keyboard_input();
-        let (
-            space,
-            undo_key,
-            redo_key,
-            delete,
-            ripple_delete,
-            add_edit,
-            save_key,
-            save_as_key,
-            add_marker_key,
-            next_marker_key,
-            source_in,
-            source_out,
-            source_go_in,
-            source_go_out,
-            source_insert,
-            source_overwrite,
-            lift_io,
-            extract_io,
-        ) = ui.ctx().input(|i| {
-            let cmd = i.modifiers.command;
-            let edit = in_edit && !typing;
-            (
-                i.key_pressed(egui::Key::Space),
-                cmd && i.key_pressed(egui::Key::Z) && !i.modifiers.shift,
-                (cmd && i.key_pressed(egui::Key::Z) && i.modifiers.shift) || (cmd && i.key_pressed(egui::Key::Y)),
-                i.key_pressed(egui::Key::Delete) && !i.modifiers.shift,
-                i.key_pressed(egui::Key::Delete) && i.modifiers.shift,
-                cmd && i.key_pressed(egui::Key::K),
-                cmd && i.key_pressed(egui::Key::S) && !i.modifiers.shift,
-                cmd && i.key_pressed(egui::Key::S) && i.modifiers.shift,
-                edit && !cmd && !i.modifiers.shift && i.key_pressed(egui::Key::M),
-                edit && !cmd && i.modifiers.shift && i.key_pressed(egui::Key::M),
-                edit && !cmd && !i.modifiers.shift && i.key_pressed(egui::Key::I),
-                edit && !cmd && !i.modifiers.shift && i.key_pressed(egui::Key::O),
-                edit && !cmd && i.modifiers.shift && i.key_pressed(egui::Key::I),
-                edit && !cmd && i.modifiers.shift && i.key_pressed(egui::Key::O),
-                edit && !cmd && i.key_pressed(egui::Key::Comma),
-                edit && !cmd && i.key_pressed(egui::Key::Period),
-                edit && !cmd && i.key_pressed(egui::Key::Semicolon),
-                edit && !cmd && i.key_pressed(egui::Key::Quote),
-            )
-        });
-        // Alt+Left/Right nudge the selected clip: slip by default, slide with
-        // Shift, roll the adjacent edit point with Ctrl.
-        let nudge = ui.ctx().input(|i| {
-            if !(in_edit && !typing) || !i.modifiers.alt {
-                return None;
-            }
-            let dir = if i.key_pressed(egui::Key::ArrowLeft) {
-                -1
-            } else if i.key_pressed(egui::Key::ArrowRight) {
-                1
-            } else {
-                return None;
-            };
-            Some(if i.modifiers.command {
-                ("roll", dir)
-            } else if i.modifiers.shift {
-                ("slide", dir)
-            } else {
-                ("slip", dir)
-            })
-        });
-        let (dissolve, crossfade) = ui.ctx().input(|i| {
-            let d = in_edit && !typing && i.modifiers.command && i.key_pressed(egui::Key::D);
-            (d && !i.modifiers.shift, d && i.modifiers.shift)
-        });
-        if dissolve {
-            crate::edit::apply_dissolve(self, true);
-        }
-        if crossfade {
-            crate::edit::apply_dissolve(self, false);
-        }
-        if save_key {
-            self.save();
-        }
-        if save_as_key {
-            self.save_as();
-        }
-        if space && self.sequence().is_some() {
-            if self.playing {
-                self.stop_playback();
-            } else {
-                self.playing = true;
-                self.last = None;
-                self.start_playback();
-            }
-        }
-        if undo_key {
-            self.undo();
-        }
-        if redo_key {
-            self.redo();
-        }
-        if ripple_delete {
-            crate::edit::ripple_delete_selected(self);
-        } else if delete {
-            self.delete_selected_clip();
-        }
-        if let Some((tool, dir)) = nudge {
-            match tool {
-                "roll" => crate::edit::roll_selected(self, dir),
-                "slide" => crate::edit::slide_selected(self, dir),
-                _ => crate::edit::slip_selected(self, dir),
-            }
-        }
-        if add_edit {
-            self.add_edit_all_tracks();
-        }
-        // `M`/`Shift+M` follow the open monitor: Source markers while a source
-        // is open in the Source monitor, otherwise the sequence's Program
-        // markers. (`I`/`O` already work the same way.)
-        if add_marker_key {
-            if self.session.state.source_item.is_some() {
-                crate::edit::source_add_marker(self);
-            } else {
-                crate::edit::add_marker(self);
-            }
-        }
-        if next_marker_key {
-            if self.session.state.source_item.is_some() {
-                crate::edit::source_go_marker(self, true);
-            } else {
-                crate::edit::go_marker(self, true);
-            }
-        }
-        // `I`/`O` mark the open source clip when there is one; with no source
-        // clip they mark the sequence's Program In/Out instead, so the keys
-        // are never a no-op.
-        if source_in {
-            if self.session.state.source_item.is_some() {
-                crate::edit::source_mark(self, true);
-            } else {
-                crate::edit::program_mark(self, true);
-            }
-        }
-        if source_out {
-            if self.session.state.source_item.is_some() {
-                crate::edit::source_mark(self, false);
-            } else {
-                crate::edit::program_mark(self, false);
-            }
-        }
-        if source_go_in {
-            crate::edit::source_goto(self, false);
-        }
-        if source_go_out {
-            crate::edit::source_goto(self, true);
-        }
-        if source_insert {
-            crate::edit::source_edit(self, true);
-        }
-        if source_overwrite {
-            crate::edit::source_edit(self, false);
-        }
-        if lift_io {
-            crate::edit::lift_in_out(self);
-        }
-        if extract_io {
-            crate::edit::extract_in_out(self);
+        // Shortcuts come from the keymap (T91): Space, undo/redo, delete,
+        // add-edit and save are live everywhere; the marker, Source, nudge and
+        // transition keys are Edit-workspace only and stand down while a text
+        // field has focus (they would otherwise fire while typing). Every fired
+        // action runs through the one dispatcher the menus will share.
+        let edit_keys_live = self.workspace == Workspace::Edit && !ui.ctx().egui_wants_keyboard_input();
+        let fired = ui.ctx().input(|i| self.keymap.fired_by(i, edit_keys_live));
+        for action in fired {
+            crate::actions::dispatch(self, action);
         }
 
         // Recovery autosave (throttled; only for saved, dirty projects).

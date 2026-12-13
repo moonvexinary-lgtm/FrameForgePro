@@ -12,6 +12,7 @@
 //! * `frameforge-pro roto-bench [frames]` — the Rust-side R2 frame-export
 //!   measurement (XMem inference is reported as not measured unless installed).
 
+mod actions;
 mod app;
 mod audio;
 mod captions;
@@ -22,6 +23,7 @@ mod effects;
 mod export;
 mod graphics;
 mod history;
+mod keymap;
 mod masking;
 mod mixer;
 mod pixels;
