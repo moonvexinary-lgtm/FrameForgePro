@@ -602,6 +602,48 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T95 - dock tab groups: drag a tab to stack or split (CI-verified, run 49175169974)
+
+Step B5 of the dockable-shell plan. Every dock area - a single panel or a
+new `Node::Tabs { tabs, active }` group - has a 22 pt tab strip
+(`dock::TAB_H`) with one tab per panel, `ff-dock-tab-{panel key}`; the panel
+draws in `dock::content_rect` below it, and `PanelId::min_size` now counts
+the strip, so no splitter floor moved. `dock::Layout` gains `areas` (path,
+rect, tabs, active); only a group's active panel is drawn. A click on a tab
+brings it forward. Dragging a tab shades where it would land on a foreground
+layer and, on release, `dock::move_panel` rebuilds the tree: the middle of
+an area or its tab strip stacks the panel there as the active tab, the
+outer quarter on a side (`dock::zone_at`, the nearest side when two bands
+overlap) splits that side at 0.5. The area the panel left collapses into
+its sibling, and a group left with one panel becomes a leaf. A lone panel
+dropped on its own area, or a tab dropped in the middle of its own group,
+changes nothing; a tab dropped on an edge of its own group splits it out.
+A tab click or drop writes `layouts.json` like a splitter release, and the
+file gains the `{"tabs": [...], "active": n}` node (still version 1; read
+strictly: two or more distinct panels, active in range).
+
+- **Tests**: `ui_tests::dropping_a_tab_on_another_panel_stacks_it_and_a_click_switches_tabs`
+  drags the Inspector's tab onto the media bin, checks the tree (the
+  Inspector stacked as the active tab, its column closed), clicks the media
+  bin's tab forward, and checks the group is saved and restored by a fresh
+  `App`; `dropping_a_tab_on_each_edge_of_a_panel_splits_that_side` drops
+  the Timeline's tab on the left, right, top and bottom bands of the
+  Program monitor and checks each tree; `dropping_a_lone_panel_on_its_own_area_changes_nothing`.
+  `dock::tests` covers the zones, stack/split/collapse/no-op moves and a tab
+  group's layout; `layouts::tests` round-trips a tab group and refuses
+  one-panel, out-of-range and duplicated groups.
+- **History**: red `b158d0d` failed on exactly the missing tabs (run
+  49174963273: 247 passed, the three new UI tests found no
+  `ff-dock-tab-*`); green `b1402d0` (run 49175169974). Every earlier UI test
+  passed with each panel's content 22 pt shorter.
+- **Limits**: panels still paint their own header under the tab, so a title
+  shows twice; a panel can only move within its workspace's layout; no tab
+  reorder within a strip, no close (B8), no floating windows; a very
+  narrow area clips its tabs rather than scrolling them.
+- **CI**: run 49175169974 - fmt, clippy `-D warnings`, check, test, release
+  build and the binary self-test. The app crate has **253** `#[test]`s
+  (247 + 3 dock unit + 3 UI), counted from source.
+
 ## T94 - dock layouts saved to layouts.json (CI-verified, run 49171098508)
 
 Step B4 of the dockable-shell plan. `layouts.rs` reads and writes a versioned
