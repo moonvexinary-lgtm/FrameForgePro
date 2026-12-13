@@ -11,6 +11,10 @@
 //! (Space fires with any modifier held; `,` fires with or without Shift). The
 //! `matches_the_legacy_shortcut_logic_for_every_key` test compares the map with
 //! a verbatim copy of those booleans over every key and modifier combination.
+//!
+//! T96 added the timeline tools (V, C) and the transport keys (Home, End and
+//! the bare arrows) after the legacy actions; `the_t96_keys_fire_only_on_their_own_chords`
+//! pins them, and the legacy test still covers the T91 actions unchanged.
 
 use egui::{Key, Modifiers};
 
@@ -46,6 +50,18 @@ pub enum Action {
     Overwrite,
     LiftRange,
     ExtractRange,
+    /// The Selection tool: timeline clicks select, drags move and trim (V).
+    SelectionTool,
+    /// The Razor tool: a click on a clip cuts it at the pointer (C).
+    RazorTool,
+    /// The Program playhead to the sequence start (Home).
+    GoToStart,
+    /// The Program playhead to the sequence end (End).
+    GoToEnd,
+    /// The Program playhead one frame back (Left).
+    StepBack,
+    /// The Program playhead one frame forward (Right).
+    StepForward,
 }
 
 /// Where an action's shortcut is live.
@@ -60,7 +76,7 @@ pub enum Scope {
 
 impl Action {
     /// Every action, in dispatch order.
-    pub const ALL: [Action; 26] = [
+    pub const ALL: [Action; 32] = [
         Action::ApplyDissolve,
         Action::ApplyCrossfade,
         Action::Save,
@@ -87,6 +103,12 @@ impl Action {
         Action::Overwrite,
         Action::LiftRange,
         Action::ExtractRange,
+        Action::SelectionTool,
+        Action::RazorTool,
+        Action::GoToStart,
+        Action::GoToEnd,
+        Action::StepBack,
+        Action::StepForward,
     ];
 
     /// Where the action's shortcut is live.
@@ -149,8 +171,8 @@ impl Default for Keymap {
 }
 
 impl Keymap {
-    /// The shipped map: exactly the shortcuts the frame loop hard-coded before
-    /// T91, with the same modifier rules.
+    /// The shipped map: the shortcuts the frame loop hard-coded before T91,
+    /// with the same modifier rules, then T96's tool and transport keys.
     pub fn defaults() -> Keymap {
         const Y: Option<bool> = Some(true);
         const N: Option<bool> = Some(false);
@@ -185,6 +207,12 @@ impl Keymap {
                 b(Action::Overwrite, Key::Period, Mods::new(N, X, X)),
                 b(Action::LiftRange, Key::Semicolon, Mods::new(N, X, X)),
                 b(Action::ExtractRange, Key::Quote, Mods::new(N, X, X)),
+                b(Action::SelectionTool, Key::V, Mods::new(N, N, N)),
+                b(Action::RazorTool, Key::C, Mods::new(N, N, N)),
+                b(Action::GoToStart, Key::Home, Mods::new(N, N, N)),
+                b(Action::GoToEnd, Key::End, Mods::new(N, N, N)),
+                b(Action::StepBack, Key::ArrowLeft, Mods::new(N, N, N)),
+                b(Action::StepForward, Key::ArrowRight, Mods::new(N, N, N)),
             ],
         }
     }
@@ -309,6 +337,13 @@ mod tests {
         })
     }
 
+    /// The actions T96 added after the legacy ones.
+    const T96: [Action; 6] = [Action::SelectionTool, Action::RazorTool, Action::GoToStart, Action::GoToEnd, Action::StepBack, Action::StepForward];
+
+    fn legacy_only(actions: Vec<Action>) -> Vec<Action> {
+        actions.into_iter().filter(|action| !T96.contains(action)).collect()
+    }
+
     fn all_modifiers() -> Vec<Modifiers> {
         let mut out = Vec::new();
         for command in [false, true] {
@@ -330,7 +365,7 @@ mod tests {
                 for in_edit in [false, true] {
                     for typing in [false, true] {
                         let expected = legacy_fired(&pressed, held, in_edit, typing);
-                        let actual = map.fired(pressed, held, in_edit && !typing);
+                        let actual = legacy_only(map.fired(pressed, held, in_edit && !typing));
                         assert_eq!(actual, expected, "{key:?} with {held:?}, in_edit={in_edit}, typing={typing}");
                     }
                 }
@@ -344,10 +379,39 @@ mod tests {
         let pressed = |k: Key| k == Key::ArrowLeft || k == Key::ArrowRight;
         for held in all_modifiers() {
             let expected = legacy_fired(&pressed, held, true, false);
-            assert_eq!(map.fired(pressed, held, true), expected, "{held:?}");
+            assert_eq!(legacy_only(map.fired(pressed, held, true)), expected, "{held:?}");
         }
         let alt = Modifiers { alt: true, ..Modifiers::NONE };
         assert_eq!(map.fired(pressed, alt, true), vec![Action::SlipLeft]);
+    }
+
+    #[test]
+    fn the_t96_keys_fire_only_on_their_own_chords() {
+        let map = Keymap::defaults();
+        let chord = |action: Action| match action {
+            Action::SelectionTool => Key::V,
+            Action::RazorTool => Key::C,
+            Action::GoToStart => Key::Home,
+            Action::GoToEnd => Key::End,
+            Action::StepBack => Key::ArrowLeft,
+            _ => Key::ArrowRight,
+        };
+        for &key in Key::ALL {
+            let pressed = |k: Key| k == key;
+            for held in all_modifiers() {
+                for in_edit in [false, true] {
+                    for typing in [false, true] {
+                        let bare = !held.command && !held.shift && !held.alt;
+                        let expected: Vec<Action> = T96.into_iter().filter(|action| in_edit && !typing && bare && chord(*action) == key).collect();
+                        let actual: Vec<Action> = map.fired(pressed, held, in_edit && !typing).into_iter().filter(|action| T96.contains(action)).collect();
+                        assert_eq!(actual, expected, "{key:?} with {held:?}, in_edit={in_edit}, typing={typing}");
+                        if !expected.is_empty() {
+                            assert_eq!(legacy_fired(&pressed, held, in_edit, typing), Vec::<Action>::new(), "{key:?} was already a legacy shortcut");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

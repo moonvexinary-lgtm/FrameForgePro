@@ -3,7 +3,8 @@
 //! Keys reach here through [`crate::keymap::Keymap::fired_by`]; menus and the
 //! toolbar are to dispatch through the same function, so a rebound key and a
 //! clicked control run identical code. Each arm calls the code path the frame
-//! loop called directly before T91 — nothing here is new behaviour.
+//! loop called directly before T91; T96 added the timeline tools and the
+//! transport moves the Program monitor's buttons used to make inline.
 
 use crate::app::App;
 use crate::keymap::Action;
@@ -67,5 +68,11 @@ pub fn dispatch(app: &mut App, action: Action) {
         Action::Overwrite => crate::edit::source_edit(app, false),
         Action::LiftRange => crate::edit::lift_in_out(app),
         Action::ExtractRange => crate::edit::extract_in_out(app),
+        Action::SelectionTool => app.set_tool(crate::app::Tool::Selection),
+        Action::RazorTool => app.set_tool(crate::app::Tool::Razor),
+        Action::GoToStart => app.playhead = filmcraft_time::Tick::ZERO,
+        Action::GoToEnd => app.playhead = app.sequence_end(),
+        Action::StepBack => app.step_playhead(-1),
+        Action::StepForward => app.step_playhead(1),
     }
 }

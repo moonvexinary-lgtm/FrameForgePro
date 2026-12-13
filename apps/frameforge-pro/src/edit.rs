@@ -2735,8 +2735,22 @@ pub(crate) fn timeline_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect)
     header.horizontal(|ui| {
         ui.label(egui::RichText::new("Timeline").size(11.0).strong().color(ui::TEXT_HI));
         ui.label(egui::RichText::new(app.sequence_name().unwrap_or("No sequence")).size(10.0).color(ui::TEXT_LO));
-        if ui.button("Razor").on_hover_text("Add an edit on every track at the playhead (Ctrl+K)").clicked() {
-            app.add_edit_all_tracks();
+        // The timeline tools (T96): what a click or drag on a clip does.
+        let tool = app.tool;
+        if toggle_chip(ui, egui::Id::new("ff-tool-selection"), "Select V", tool == crate::app::Tool::Selection)
+            .on_hover_text("Selection tool: click selects, drag moves and trims (V)")
+            .clicked()
+        {
+            crate::actions::dispatch(app, crate::keymap::Action::SelectionTool);
+        }
+        if toggle_chip(ui, egui::Id::new("ff-tool-razor"), "Razor C", tool == crate::app::Tool::Razor)
+            .on_hover_text("Razor tool: click a clip to cut it there (C)")
+            .clicked()
+        {
+            crate::actions::dispatch(app, crate::keymap::Action::RazorTool);
+        }
+        if ui.button("Add Edit").on_hover_text("Add an edit on every track at the playhead (Ctrl+K)").clicked() {
+            crate::actions::dispatch(app, crate::keymap::Action::AddEdit);
         }
         let has_bin_item = app.bin_selection.is_some();
         if ui
@@ -3345,7 +3359,10 @@ pub(crate) fn timeline_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect)
         // A caption cue owns its row: its body moves it, its edges trim it, and
         // the cue becomes the engine's caption selection (journal-free) like a
         // clip press does.
-        if let Some((rect, cue)) = caption_rects.iter().find(|(r, _)| r.contains(pos)).copied() {
+        if app.tool == crate::app::Tool::Razor {
+            // The razor never starts a move or a trim; its click cuts below.
+            app.timeline_drag = None;
+        } else if let Some((rect, cue)) = caption_rects.iter().find(|(r, _)| r.contains(pos)).copied() {
             let edge = if pos.x < rect.left() + EDGE {
                 Some("in")
             } else if pos.x > rect.right() - EDGE {
@@ -3526,8 +3543,23 @@ pub(crate) fn timeline_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect)
         }
     }
 
+    // The Razor tool (T96): a click on a clip cuts it, and what it is linked
+    // to, at the pointer; the pointer is a crosshair over clips.
+    let mut razored = false;
+    if app.tool == crate::app::Tool::Razor
+        && let Some(pos) = response.hover_pos().or_else(|| response.interact_pointer_pos())
+        && let Some(id) = hit_rects.iter().find(|(r, _)| r.contains(pos)).map(|(_, id)| *id)
+    {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        if response.clicked() {
+            razor_clip(app, id, pos.x - alloc.left());
+            razored = true;
+        }
+    }
+
     // Scrubbing (click or drag on empty space — never while a clip drag runs).
     if (response.clicked() || response.dragged())
+        && !razored
         && app.timeline_drag.is_none()
         && let Some(pos) = response.interact_pointer_pos()
     {
@@ -3565,6 +3597,21 @@ pub(crate) fn timeline_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect)
                 }
             }
         }
+    }
+}
+
+/// Cut `clip` (and the clips linked to it) on the whole frame at `x` points
+/// from the timeline's left edge: the Razor tool's click.
+fn razor_clip(app: &mut App, clip: filmcraft_project::ClipId, x: f32) {
+    let rate = app.sequence_rate();
+    let secs = (x / app.zoom).max(0.0) as f64;
+    let time = rate.tick_of(rate.frame_at(Tick((secs * TICKS_PER_SECOND as f64).round() as i64)));
+    match app.execute("timeline.razor", serde_json::json!({"time": time.0, "clip": clip.0})) {
+        Ok(result) => {
+            let cuts = result["cuts"].as_u64().unwrap_or_default();
+            app.status = if cuts == 0 { "Nothing to cut there".to_string() } else { format!("Razor: {cuts} cut(s)") };
+        }
+        Err(e) => app.status = e,
     }
 }
 
@@ -3953,20 +4000,24 @@ pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) -> Opti
     }
 
     area.horizontal(|ui| {
-        if ui.small_button("|<").on_hover_text("Go to sequence start").clicked() {
-            app.playhead = Tick::ZERO;
-        }
-        if ui.small_button("<|").on_hover_text("Previous frame").clicked() {
-            app.step_playhead(-1);
-        }
-        if ui.small_button(if app.playing { "||" } else { ">" }).on_hover_text("Play / pause (Space)").clicked() {
-            app.toggle_playback();
-        }
-        if ui.small_button("|>").on_hover_text("Next frame").clicked() {
-            app.step_playhead(1);
-        }
-        if ui.small_button(">|").on_hover_text("Go to sequence end").clicked() {
-            app.playhead = seq_end;
+        // The transport runs the same actions as its keys (T96); each button
+        // is named `ff-transport-*` by a hover overlay, which leaves its clicks
+        // alone.
+        use crate::keymap::Action;
+        let play = if app.playing { "||" } else { ">" };
+        let buttons = [
+            ("|<", "Go to sequence start (Home)", "start", Action::GoToStart),
+            ("<|", "Previous frame (Left)", "back", Action::StepBack),
+            (play, "Play / pause (Space)", "play", Action::PlayPause),
+            ("|>", "Next frame (Right)", "forward", Action::StepForward),
+            (">|", "Go to sequence end (End)", "end", Action::GoToEnd),
+        ];
+        for (label, hint, name, action) in buttons {
+            let response = ui.small_button(label).on_hover_text(hint);
+            ui.interact(response.rect, egui::Id::new(format!("ff-transport-{name}")), egui::Sense::hover());
+            if response.clicked() {
+                crate::actions::dispatch(app, action);
+            }
         }
         ui.add_space(6.0);
         ui.label(egui::RichText::new(app.timecode()).size(10.0).monospace().color(ui::ACCENT_HI));

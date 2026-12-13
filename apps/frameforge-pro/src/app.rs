@@ -85,6 +85,16 @@ pub const SEQUENCE_RATE: FrameRate = FrameRate::FPS_24;
 pub const SEQUENCE_W: u32 = 1280;
 pub const SEQUENCE_H: u32 = 720;
 
+/// What a click or drag in the timeline does (T96).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    /// Clicks select, drags move and trim.
+    #[default]
+    Selection,
+    /// A click on a clip cuts it, and what it is linked to, at the pointer.
+    Razor,
+}
+
 /// An in-progress timeline drag, applied through an engine command on
 /// release (one undo step per gesture). `last_x` tracks the pointer during
 /// the drag for the ghost preview and the final delta.
@@ -146,6 +156,8 @@ pub struct App {
     /// Snap clip and caption gestures to every whole second, on top of the
     /// engine's own targets. An editor preference: never saved, never undoable.
     pub snap_grid: bool,
+    /// The timeline tool (T96).
+    pub tool: Tool,
     pub selection: Option<ClipId>,
     /// The media item selected in the project panel (the Insert/Overwrite source).
     pub bin_selection: Option<ItemId>,
@@ -320,6 +332,7 @@ impl App {
             last: None,
             zoom: 120.0,
             snap_grid: false,
+            tool: Tool::Selection,
             selection: None,
             bin_selection: None,
             seq,
@@ -950,6 +963,19 @@ impl App {
                 self.start_playback();
             }
         }
+    }
+
+    /// Switch the timeline tool; a drag in progress is dropped, so a tool
+    /// change never finishes a gesture the old tool started.
+    pub(crate) fn set_tool(&mut self, tool: Tool) {
+        if self.tool != tool {
+            self.timeline_drag = None;
+        }
+        self.tool = tool;
+        self.status = match tool {
+            Tool::Selection => "Selection tool".to_string(),
+            Tool::Razor => "Razor tool: click a clip to cut it".to_string(),
+        };
     }
 
     /// Step the Program playhead by whole sequence frames, clamped to the
