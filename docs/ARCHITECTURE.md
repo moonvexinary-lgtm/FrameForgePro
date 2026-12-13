@@ -602,6 +602,50 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T92 - the Editing workspace on a dock tree (CI-verified, run 49158095723)
+
+Step B2 of the dockable-shell plan. The Editing workspace sliced its body
+with fixed maths (`project_w` / `inspector_w` / `timeline_h` plus a 46%
+Source height) and three gutters. It is now laid out by `dock.rs`: a binary
+split tree (`Node::Split { axis, ratio, a, b }` / `Node::Leaf(PanelId)`).
+`dock::layout` returns one rect per panel in tree order and one `Splitter`
+per split; each side is clamped to the summed minimum of what it holds, and
+when the minimums cannot both fit the extent is shared in proportion to them.
+`dock::interact` registers each splitter's 6 pt band as
+`ff-dock-split-{path}` (`r` for the root, then `a`/`b` per level) after the
+panels are drawn and turns a drag into that split's ratio. `panels.rs` is
+the registry: `PanelId` (Source monitor, Media bin, Program monitor,
+Timeline, Inspector), each panel's minimum size (the old clamps: 260 pt
+column, 210 pt Source, 260 pt Program, 180 pt timeline) and the one function
+that draws a panel into its rect. The panel functions in `edit.rs` are
+unchanged; only who decides their rects moved.
+
+`Node::editing()` reproduces the old layout at 1600x816: a 320 pt column, a
+340 pt inspector, a 250 pt timeline (the Source monitor is 375 pt, the old
+375.36 rounded to a whole point). The old inspector and timeline gutters
+wrote the pointer's absolute coordinate into a width and a height, so
+dragging them jumped; the splitters follow the pointer.
+
+- **Tests**: `ui_tests::the_edit_layout_splitters_follow_the_pointer_and_survive_a_workspace_round_trip`
+  drags the column, inspector and timeline splitters by 80, -60 and -50 pt
+  and checks each moved within a point, then that all three are unchanged
+  after Edit -> Effects -> Edit; `ui_tests::a_splitter_stops_at_its_panels_minimum_size`
+  drags the column and timeline past their floors and checks 260 pt and
+  180 pt. `dock::tests` covers the default geometry and splitter order,
+  gap-free tiling at 1600x816, 1280x636 and 2560x1356, no panel below its
+  minimum at 1280x720 with every ratio pushed to 0.01, ratio clamping and
+  path lookup.
+- **History**: red `a33f875` failed on exactly the missing splitter (run
+  49157865715: 229 passed, the two new UI tests panicked on "no dock
+  splitter registered"); green `27b378c` (run 49158095723).
+- **Limits**: ratios are session state (saved layouts are B4); a ratio
+  scales with the window, where the old column and inspector kept fixed
+  widths; no tabs, tab drops or panel close yet (B5, B8); the other seven
+  workspaces still slice their own rects (B3).
+- **CI**: run 49158095723 - fmt, clippy `-D warnings`, check, test, release
+  build and the binary self-test. The app crate has **236** `#[test]`s
+  (229 + 5 dock unit + 2 UI), counted from source.
+
 ## T91 - every shortcut goes through a keymap and one dispatcher (CI-verified, run 49141734703)
 
 Step B1 of the dockable-shell plan. The frame loop read 18 hard-coded shortcut
