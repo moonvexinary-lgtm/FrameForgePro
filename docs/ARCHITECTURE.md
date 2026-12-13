@@ -602,6 +602,63 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T94 - dock layouts saved to layouts.json (CI-verified, run 49171098508)
+
+Step B4 of the dockable-shell plan. `layouts.rs` reads and writes a versioned
+`layouts.json`: each workspace's current dock tree and the user's named
+layouts, keyed by stable names (`Workspace` keys such as `edit`, and
+`PanelId::key` such as `timeline`; never renamed). A node is
+`{"panel": ...}` or `{"split": "row"|"column", "ratio", "a", "b"}`.
+Reading is strict - an unknown version, workspace or panel, a ratio outside
+(0, 1), a panel twice in one tree (it would clash egui ids) or a tree deeper
+than 32 levels is refused - and writing is atomic (`.tmp` renamed over the
+file). Only the dock tree is stored, never project state.
+
+`App::load_layouts(path)` adopts the file. A missing file is a first start.
+A file this build cannot use is renamed to `layouts.json.corrupt`, the
+default layouts stay, and the status bar names the reason and where the old
+file went; a file that cannot be read at all (permissions, a lock) is left
+alone and nothing is written over it that session. A finished splitter drag
+(`dock::interact` now reports `drag_stopped`), View > Reset Workspace, View
+> Save Layout As and View > Load Layout each write the file once. Only
+`main.rs` loads `%APPDATA%\FrameForgePro\layouts.json` at startup - the
+same `FrameForgePro` folder name the model store uses under
+`%LOCALAPPDATA%`, rather than the plan's `FrameForge` - so `App::new()` and
+the tests never touch the user's file. The View menu items carry hover-sense
+ids (`ff-menu-view`, `ff-view-reset-layout`, `ff-view-layout-name`,
+`ff-view-save-layout`, `ff-view-load-layout-{n}`) that name them for tests
+without taking their clicks.
+
+- **Tests**: `ui_tests::a_dragged_split_is_saved_to_layouts_json_and_restored_on_the_next_start`
+  drags Edit's column to 400, checks the file appears on release and that a
+  fresh `App` loading it lays the column out at 400;
+  `a_corrupt_layouts_file_falls_back_to_the_defaults_with_a_notice_and_is_kept`
+  covers not-JSON, a future version, an unknown panel, a panel twice and a
+  ratio of 7 (status notice, `.corrupt` copy byte-identical, default 320);
+  `save_layout_as_load_and_reset_restore_a_workspace_layout_across_a_restart`
+  and `view_reset_workspace_in_the_menu_restores_the_default_split` (the
+  real View menu, clicked). `layouts::tests` round-trips every default and a
+  named layout, every panel and workspace key, and refuses bad trees and
+  files.
+- **History**: red `6fcf339` did not compile (run 49165324397: the App had
+  no layout persistence) - a weaker red than an assertion. Green attempt
+  `31f8633` (run 49165584777) passed 246 and failed the Save As/Reset test's
+  reset check with no detail; `7d09810` (run 49168125274) added diagnostics
+  and showed the default tree in place but the splitter read at 400. Cause:
+  egui swaps its pass buffers at the end of a pass and `read_response`
+  checks the swapped-out one first, so one frame after a change made
+  between frames `rect_of` reports the frame before. `ec912df` settles two
+  frames before reading (run 49171098508). The app was right throughout.
+- **Harness note**: after changing app state between frames, run two frames
+  before `rect_of` (`ui_tests::settle`).
+- **Limits**: no delete or rename of a named layout; a typed layout name
+  shares the Space key with play/pause, as every text field does today; the
+  file is written on the frame thread (a few hundred bytes); reading a
+  saved tree does not yet check that its panels belong to its workspace.
+- **CI**: run 49171098508 - fmt, clippy `-D warnings`, check, test, release
+  build and the binary self-test. The app crate has **247** `#[test]`s
+  (239 + 4 layouts unit + 4 UI), counted from source.
+
 ## T93 - every workspace on the dock (CI-verified, run 49161721733)
 
 Step B3 of the dockable-shell plan. The seven workspaces T92 left on fixed
