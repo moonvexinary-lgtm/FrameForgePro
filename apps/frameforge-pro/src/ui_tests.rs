@@ -4491,3 +4491,124 @@ fn view_reset_workspace_in_the_menu_restores_the_default_split() {
     h.frame(Vec::new());
     assert!((edit_column_x(&h) - 320.0).abs() <= 1.0, "View > Reset Workspace restored 320, not {}", edit_column_x(&h));
 }
+
+// ---- dock tabs: stack and split by dragging a tab ----------------------------
+
+/// The body the workspaces lay out in at the harness's screen size.
+fn workspace_body() -> Rect {
+    Rect::from_min_max(Pos2::new(0.0, crate::app::TOP_H), Pos2::new(SCREEN.x, SCREEN.y - crate::app::STATUS_H))
+}
+
+/// The rect the Editing layout gives `panel` (its whole area, tab strip included).
+fn edit_area(h: &Harness, panel: crate::panels::PanelId) -> Rect {
+    let root = h.app.layouts.get(&crate::app::Workspace::Edit).expect("the Editing layout exists");
+    crate::dock::layout(root, workspace_body()).panels.into_iter().find(|(p, _)| *p == panel).map(|(_, rect)| rect).expect("the panel is laid out")
+}
+
+/// A compact spelling of a layout tree: `row(a,b)`, `column(a,b)`, a panel
+/// key, or `tabs[a,*b]` with the active tab starred. Ratios are left out.
+fn shape(node: &serde_json::Value) -> String {
+    if let Some(panel) = node.get("panel") {
+        return panel.as_str().expect("a panel key").to_string();
+    }
+    if let Some(tabs) = node.get("tabs") {
+        let active = node["active"].as_u64().expect("an active tab") as usize;
+        let names: Vec<String> = tabs
+            .as_array()
+            .expect("a tab list")
+            .iter()
+            .enumerate()
+            .map(|(i, key)| format!("{}{}", if i == active { "*" } else { "" }, key.as_str().expect("a key")))
+            .collect();
+        return format!("tabs[{}]", names.join(","));
+    }
+    format!("{}({},{})", node["split"].as_str().expect("a split"), shape(&node["a"]), shape(&node["b"]))
+}
+
+fn edit_shape(h: &Harness) -> String {
+    shape(&crate::layouts::node_to_json(h.app.layouts.get(&crate::app::Workspace::Edit).expect("the Editing layout exists")))
+}
+
+/// Drag the tab of the panel with layout key `key` to `to`, then settle.
+fn drag_tab(h: &mut Harness, key: &str, to: Pos2) {
+    let id = egui::Id::new(format!("ff-dock-tab-{key}"));
+    let from = h.rect_of(id).unwrap_or_else(|| panic!("no dock tab registered for {key}")).center();
+    let path: Vec<Pos2> = (1..=8).map(|step| from + (to - from) * (step as f32 / 8.0)).collect();
+    h.drag(from, &path);
+    settle(h);
+}
+
+const EDIT_DEFAULT_SHAPE: &str = "row(column(source-monitor,media-bin),row(column(program-monitor,timeline),inspector))";
+
+#[test]
+fn dropping_a_tab_on_another_panel_stacks_it_and_a_click_switches_tabs() {
+    use crate::panels::PanelId;
+    let path = layout_file("tabs");
+    let (mut h, _) = seeded();
+    h.app.load_layouts(path.clone());
+    settle(&mut h);
+    assert_eq!(edit_shape(&h), EDIT_DEFAULT_SHAPE);
+
+    let bin = edit_area(&h, PanelId::MediaBin);
+    drag_tab(&mut h, "inspector", bin.center());
+    assert_eq!(
+        edit_shape(&h),
+        "row(column(source-monitor,tabs[media-bin,*inspector]),column(program-monitor,timeline))",
+        "the inspector joined the media bin's area as the active tab and its old column closed"
+    );
+    assert!(h.rect_of(egui::Id::new("ff-dock-tab-media-bin")).is_some(), "the hidden panel keeps its tab");
+
+    h.click(egui::Id::new("ff-dock-tab-media-bin"));
+    settle(&mut h);
+    assert_eq!(
+        edit_shape(&h),
+        "row(column(source-monitor,tabs[*media-bin,inspector]),column(program-monitor,timeline))",
+        "a click brings the media bin forward"
+    );
+
+    assert!(path.exists(), "the tab moves were saved");
+    let mut app = App::new();
+    app.load_layouts(path);
+    let restarted = Harness::new(app);
+    assert_eq!(edit_shape(&restarted), edit_shape(&h), "the tab group survives a restart");
+}
+
+#[test]
+fn dropping_a_tab_on_each_edge_of_a_panel_splits_that_side() {
+    use crate::panels::PanelId;
+    let cases = [
+        ("left", "row(column(source-monitor,media-bin),row(row(timeline,program-monitor),inspector))"),
+        ("right", "row(column(source-monitor,media-bin),row(row(program-monitor,timeline),inspector))"),
+        ("top", "row(column(source-monitor,media-bin),row(column(timeline,program-monitor),inspector))"),
+        ("bottom", "row(column(source-monitor,media-bin),row(column(program-monitor,timeline),inspector))"),
+    ];
+    for (zone, expected) in cases {
+        let (mut h, _) = seeded();
+        settle(&mut h);
+        // Take the timeline off first by dropping it on the media bin, so the
+        // bottom case is a real move and not the default.
+        let bin = edit_area(&h, PanelId::MediaBin);
+        drag_tab(&mut h, "timeline", bin.center());
+        let program = edit_area(&h, PanelId::ProgramMonitor);
+        let target = match zone {
+            "left" => Pos2::new(program.left() + program.width() * 0.1, program.center().y),
+            "right" => Pos2::new(program.right() - program.width() * 0.1, program.center().y),
+            "top" => Pos2::new(program.center().x, program.top() + program.height() * 0.18),
+            _ => Pos2::new(program.center().x, program.bottom() - program.height() * 0.1),
+        };
+        drag_tab(&mut h, "timeline", target);
+        assert_eq!(edit_shape(&h), expected, "dropping the timeline on the Program monitor's {zone} edge");
+    }
+}
+
+#[test]
+fn dropping_a_lone_panel_on_its_own_area_changes_nothing() {
+    use crate::panels::PanelId;
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    let program = edit_area(&h, PanelId::ProgramMonitor);
+    drag_tab(&mut h, "program-monitor", program.center());
+    assert_eq!(edit_shape(&h), EDIT_DEFAULT_SHAPE, "centre of its own area");
+    drag_tab(&mut h, "program-monitor", Pos2::new(program.left() + 20.0, program.center().y));
+    assert_eq!(edit_shape(&h), EDIT_DEFAULT_SHAPE, "an edge of its own area");
+}
