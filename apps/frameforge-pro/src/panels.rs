@@ -39,6 +39,57 @@ pub enum PanelId {
 }
 
 impl PanelId {
+    /// Every panel, in registry order.
+    pub const ALL: [PanelId; 18] = [
+        PanelId::SourceMonitor,
+        PanelId::MediaBin,
+        PanelId::ProgramMonitor,
+        PanelId::Timeline,
+        PanelId::Inspector,
+        PanelId::EffectList,
+        PanelId::EffectControls,
+        PanelId::ColorMonitor,
+        PanelId::ColorStack,
+        PanelId::AudioMixer,
+        PanelId::CompMedia,
+        PanelId::CompLayers,
+        PanelId::GraphicsList,
+        PanelId::GraphicsInspector,
+        PanelId::MaskTools,
+        PanelId::MaskCanvas,
+        PanelId::MaskInspector,
+        PanelId::Export,
+    ];
+
+    /// The panel's stable name in `layouts.json`. Never rename one.
+    pub fn key(self) -> &'static str {
+        match self {
+            PanelId::SourceMonitor => "source-monitor",
+            PanelId::MediaBin => "media-bin",
+            PanelId::ProgramMonitor => "program-monitor",
+            PanelId::Timeline => "timeline",
+            PanelId::Inspector => "inspector",
+            PanelId::EffectList => "effect-list",
+            PanelId::EffectControls => "effect-controls",
+            PanelId::ColorMonitor => "color-monitor",
+            PanelId::ColorStack => "color-stack",
+            PanelId::AudioMixer => "audio-mixer",
+            PanelId::CompMedia => "comp-media",
+            PanelId::CompLayers => "comp-layers",
+            PanelId::GraphicsList => "graphics-list",
+            PanelId::GraphicsInspector => "graphics-inspector",
+            PanelId::MaskTools => "mask-tools",
+            PanelId::MaskCanvas => "mask-canvas",
+            PanelId::MaskInspector => "mask-inspector",
+            PanelId::Export => "export",
+        }
+    }
+
+    /// The panel a `layouts.json` name stands for.
+    pub fn from_key(key: &str) -> Option<PanelId> {
+        PanelId::ALL.into_iter().find(|panel| panel.key() == key)
+    }
+
     /// The smallest rect the panel is laid out in; a splitter stops here.
     /// The floors are the old fixed layouts' clamps.
     pub fn min_size(self) -> egui::Vec2 {
@@ -94,7 +145,9 @@ pub fn show_layout(app: &mut App, ui: &mut egui::Ui, workspace: Workspace, body:
     for (panel, rect) in &layout.panels {
         show(app, ui, *panel, *rect);
     }
-    if let Some(root) = app.layouts.get_mut(&workspace) {
-        crate::dock::interact(ui, root, &layout.splitters);
+    let released = app.layouts.get_mut(&workspace).is_some_and(|root| crate::dock::interact(ui, root, &layout.splitters));
+    // One finished splitter drag is one write of `layouts.json` (T94).
+    if released {
+        app.save_layouts();
     }
 }

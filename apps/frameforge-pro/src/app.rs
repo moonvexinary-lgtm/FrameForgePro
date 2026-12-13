@@ -36,6 +36,18 @@ pub enum Workspace {
 }
 
 impl Workspace {
+    /// Every workspace, in tab order.
+    pub const ALL: [Workspace; 8] = [
+        Workspace::Edit,
+        Workspace::Effects,
+        Workspace::Color,
+        Workspace::Audio,
+        Workspace::Compositing,
+        Workspace::Text,
+        Workspace::Masking,
+        Workspace::Export,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Workspace::Edit => "Editing",
@@ -170,6 +182,14 @@ pub struct App {
     /// Each workspace's dock layout, made from its default on first show
     /// (session state; saved layouts are a later step).
     pub layouts: HashMap<Workspace, crate::dock::Node>,
+    /// Where the layouts persist (`layouts.json`); `None` keeps them for the
+    /// session only, as a fresh `App` (and every test) does until
+    /// [`App::load_layouts`] names a file.
+    pub layouts_path: Option<PathBuf>,
+    /// The user's named layouts (View > Save Layout As / Load Layout).
+    pub saved_layouts: Vec<crate::layouts::SavedLayout>,
+    /// The name typed into View > Save Layout As.
+    pub layout_name_draft: String,
     pub project_tab: ProjectTab,
     pub inspector_tab: InspectorTab,
     pub media_search: String,
@@ -321,6 +341,9 @@ impl App {
             transition_frames: 12,
             transition_align: filmcraft_project::TransitionAlign::CenterAtCut,
             layouts: HashMap::new(),
+            layouts_path: None,
+            saved_layouts: Vec::new(),
+            layout_name_draft: String::new(),
             project_tab: ProjectTab::Media,
             inspector_tab: InspectorTab::Controls,
             media_search: String::new(),
@@ -841,6 +864,82 @@ impl App {
         }
     }
 
+    /// Adopt the layouts saved at `path` and persist to it from now on. A
+    /// missing file is a first start. A file that is not a layouts file this
+    /// build reads is moved aside to `<path>.corrupt`, the default layouts
+    /// stay, and the status bar says so; a file that cannot be read at all
+    /// is left alone and nothing is written over it this session.
+    pub fn load_layouts(&mut self, path: PathBuf) {
+        match crate::layouts::read(&path) {
+            Ok(Some(file)) => {
+                self.layouts = file.workspaces;
+                self.saved_layouts = file.saved;
+            }
+            Ok(None) => {}
+            Err(crate::layouts::ReadError::Invalid(why)) => {
+                let mut kept = path.as_os_str().to_owned();
+                kept.push(".corrupt");
+                let kept = PathBuf::from(kept);
+                self.status = match std::fs::rename(&path, &kept) {
+                    Ok(()) => format!("The layouts file could not be used ({why}); using the default layouts. The old file is kept as {}", kept.display()),
+                    Err(error) => format!("The layouts file could not be used ({why}); using the default layouts. It could not be moved aside ({error})"),
+                };
+            }
+            Err(crate::layouts::ReadError::Io(why)) => {
+                self.status = format!("The layouts file could not be read ({why}); using the default layouts for this session");
+                return;
+            }
+        }
+        self.layouts_path = Some(path);
+    }
+
+    /// Write every workspace layout and the named layouts to the layouts
+    /// file, if there is one. A failure is reported, never fatal.
+    pub fn save_layouts(&mut self) {
+        let Some(path) = self.layouts_path.clone() else { return };
+        let file = crate::layouts::LayoutFile { workspaces: self.layouts.clone(), saved: self.saved_layouts.clone() };
+        if let Err(error) = crate::layouts::write(&path, &file) {
+            self.status = format!("Could not save the layouts ({error})");
+        }
+    }
+
+    /// View > Reset Workspace: the current workspace's default layout.
+    pub fn reset_workspace_layout(&mut self) {
+        let workspace = self.workspace;
+        self.layouts.insert(workspace, crate::dock::Node::default_for(workspace));
+        self.status = format!("{} layout reset", workspace.label());
+        self.save_layouts();
+    }
+
+    /// View > Save Layout As: keep the current workspace's layout under
+    /// `name`, replacing a layout of the same name for that workspace.
+    pub fn save_layout_as(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            self.status = "Name the layout first".to_string();
+            return;
+        }
+        let workspace = self.workspace;
+        let root = self.layouts.entry(workspace).or_insert_with(|| crate::dock::Node::default_for(workspace)).clone();
+        let saved = crate::layouts::SavedLayout { name: name.to_string(), workspace, root };
+        match self.saved_layouts.iter_mut().find(|other| other.name == name && other.workspace == workspace) {
+            Some(other) => *other = saved,
+            None => self.saved_layouts.push(saved),
+        }
+        self.status = format!("Layout \"{name}\" saved");
+        self.save_layouts();
+    }
+
+    /// View > Load Layout: show the saved layout's workspace with that
+    /// layout.
+    pub fn load_saved_layout(&mut self, index: usize) {
+        let Some(saved) = self.saved_layouts.get(index).cloned() else { return };
+        self.layouts.insert(saved.workspace, saved.root);
+        self.workspace = saved.workspace;
+        self.status = format!("Layout \"{}\" loaded", saved.name);
+        self.save_layouts();
+    }
+
     pub(crate) fn toggle_playback(&mut self) {
         if self.sequence().is_some() {
             if self.playing {
@@ -1258,23 +1357,55 @@ impl App {
                 }
             });
 
-            ui.menu_button("View", |ui| {
-                for workspace in [
-                    Workspace::Edit,
-                    Workspace::Effects,
-                    Workspace::Color,
-                    Workspace::Audio,
-                    Workspace::Compositing,
-                    Workspace::Text,
-                    Workspace::Masking,
-                    Workspace::Export,
-                ] {
+            let view = ui.menu_button("View", |ui| {
+                for workspace in Workspace::ALL {
                     if ui.selectable_label(self.workspace == workspace, workspace.label()).clicked() {
                         self.workspace = workspace;
                         ui.close();
                     }
                 }
+                // Layouts (T94). The hover-sense ids name the items for tests
+                // without taking their clicks.
+                ui.separator();
+                let reset = ui.button("Reset Workspace");
+                ui.interact(reset.rect, egui::Id::new("ff-view-reset-layout"), egui::Sense::hover());
+                if reset.clicked() {
+                    self.reset_workspace_layout();
+                    ui.close();
+                }
+                ui.horizontal(|ui| {
+                    let field = ui.add(egui::TextEdit::singleline(&mut self.layout_name_draft).hint_text("Layout name").desired_width(140.0));
+                    ui.interact(field.rect, egui::Id::new("ff-view-layout-name"), egui::Sense::hover());
+                    let save = ui.button("Save Layout As");
+                    ui.interact(save.rect, egui::Id::new("ff-view-save-layout"), egui::Sense::hover());
+                    if save.clicked() {
+                        let name = self.layout_name_draft.clone();
+                        self.save_layout_as(&name);
+                        ui.close();
+                    }
+                });
+                let here: Vec<(usize, String)> = self
+                    .saved_layouts
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, saved)| saved.workspace == self.workspace)
+                    .map(|(index, saved)| (index, saved.name.clone()))
+                    .collect();
+                ui.menu_button("Load Layout", |ui| {
+                    if here.is_empty() {
+                        ui.label(ui::hint("No saved layouts for this workspace"));
+                    }
+                    for (index, name) in here {
+                        let load = ui.button(&name);
+                        ui.interact(load.rect, egui::Id::new(format!("ff-view-load-layout-{index}")), egui::Sense::hover());
+                        if load.clicked() {
+                            self.load_saved_layout(index);
+                            ui.close();
+                        }
+                    }
+                });
             });
+            ui.interact(view.response.rect, egui::Id::new("ff-menu-view"), egui::Sense::hover());
 
             ui.menu_button("Help", |ui| {
                 if ui.button("About FrameForge Pro").clicked() {

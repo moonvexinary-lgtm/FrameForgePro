@@ -25,6 +25,7 @@ mod export;
 mod graphics;
 mod history;
 mod keymap;
+mod layouts;
 mod masking;
 mod mixer;
 mod panels;
@@ -79,7 +80,14 @@ fn run_gui() -> ExitCode {
         options,
         Box::new(|cc| {
             ui::install(&cc.egui_ctx);
-            Ok(Box::new(app::App::new()))
+            let mut app = app::App::new();
+            // The one disk read at launch for the shell: the saved dock
+            // layouts (T94). Tests never reach this, so they never touch the
+            // user's file.
+            if let Some(path) = layouts::default_path() {
+                app.load_layouts(path);
+            }
+            Ok(Box::new(app))
         }),
     ) {
         Ok(()) => ExitCode::SUCCESS,

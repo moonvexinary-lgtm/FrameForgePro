@@ -206,8 +206,10 @@ fn grab_rect(splitter: &Splitter) -> Rect {
 
 /// Register every splitter of this frame's layout and apply a drag to the
 /// split it belongs to. Call after the panels are drawn, so a splitter's band
-/// sits above the panel edges it overlaps.
-pub fn interact(ui: &mut egui::Ui, root: &mut Node, splitters: &[Splitter]) {
+/// sits above the panel edges it overlaps. Returns whether a splitter drag
+/// finished this frame (the moment to persist the layout).
+pub fn interact(ui: &mut egui::Ui, root: &mut Node, splitters: &[Splitter]) -> bool {
+    let mut released = false;
     for splitter in splitters {
         let rect = grab_rect(splitter);
         let id = egui::Id::new(format!("ff-dock-split-{}", splitter.path));
@@ -230,7 +232,9 @@ pub fn interact(ui: &mut egui::Ui, root: &mut Node, splitters: &[Splitter]) {
                 *ratio = ratio_at(splitter, pointer);
             }
         }
+        released |= response.drag_stopped();
     }
+    released
 }
 
 #[cfg(test)]
