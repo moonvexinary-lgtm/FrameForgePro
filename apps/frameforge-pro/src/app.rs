@@ -167,9 +167,9 @@ pub struct App {
     pub transition_frames: u32,
     /// Where the transition sits relative to the cut (center by default).
     pub transition_align: filmcraft_project::TransitionAlign,
-    pub project_w: f32,
-    pub inspector_w: f32,
-    pub timeline_h: f32,
+    /// The Editing workspace's dock layout (session state; saved layouts
+    /// are a later step).
+    pub edit_layout: crate::dock::Node,
     pub project_tab: ProjectTab,
     pub inspector_tab: InspectorTab,
     pub media_search: String,
@@ -322,9 +322,7 @@ impl App {
             marker_color: filmcraft_project::Label::Green,
             transition_frames: 12,
             transition_align: filmcraft_project::TransitionAlign::CenterAtCut,
-            project_w: 320.0,
-            inspector_w: 340.0,
-            timeline_h: 250.0,
+            edit_layout: crate::dock::Node::editing(),
             project_tab: ProjectTab::Media,
             inspector_tab: InspectorTab::Controls,
             media_search: String::new(),
@@ -1399,21 +1397,6 @@ pub fn gutter_v_id(ui: &mut egui::Ui, id: &'static str, x: f32, y0: f32, y1: f32
         && let Some(pos) = response.interact_pointer_pos()
     {
         *value = pos.x;
-    }
-}
-
-/// A draggable horizontal gutter with a caller-provided identity.
-pub fn gutter_h_id(ui: &mut egui::Ui, id: &'static str, y: f32, x0: f32, x1: f32, value: &mut f32) {
-    let grab = 6.0;
-    let rect = egui::Rect::from_min_max(egui::pos2(x0, y - grab / 2.0), egui::pos2(x1, y + grab / 2.0));
-    let response = ui.interact(rect, egui::Id::new(id), egui::Sense::click_and_drag());
-    if response.hovered() || response.dragged() {
-        ui.painter().rect_filled(rect, 0.0, ui::ACCENT_DIM);
-    }
-    if response.dragged()
-        && let Some(pos) = response.interact_pointer_pos()
-    {
-        *value = pos.y;
     }
 }
 

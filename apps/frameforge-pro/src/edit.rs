@@ -1257,34 +1257,14 @@ fn placement_params(media: ItemId, sequence: ItemId, plan: &Placement) -> serde_
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui, body: egui::Rect) {
-    // The design's three-column edit desk: a 440 px source/media column, the
-    // flexible program + timeline centre, and a 460 px inspector. The values
-    // stay draggable but are clamped so the centre never disappears.
-    let left_w = app.project_w.clamp(260.0, 440.0);
-    let right_w = app.inspector_w.clamp(260.0, 420.0);
-    let timeline_h = app.timeline_h.clamp(180.0, (body.height() - 260.0).max(180.0));
-
-    let left = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + left_w, body.max.y));
-    let inspector = egui::Rect::from_min_max(egui::pos2(body.max.x - right_w, body.min.y), body.max);
-    let centre = egui::Rect::from_min_max(egui::pos2(left.max.x, body.min.y), egui::pos2(inspector.min.x, body.max.y));
-
-    let source_h = (left.height() * 0.46).clamp(210.0, 500.0);
-    let source = egui::Rect::from_min_max(left.min, egui::pos2(left.max.x, left.min.y + source_h));
-    let browser = egui::Rect::from_min_max(egui::pos2(left.min.x, source.max.y), left.max);
-
-    let program = egui::Rect::from_min_max(centre.min, egui::pos2(centre.max.x, centre.max.y - timeline_h));
-    let timeline = egui::Rect::from_min_max(egui::pos2(centre.min.x, program.max.y), centre.max);
-
-    source_monitor_panel(app, ui, source);
-    project_panel(app, ui, browser);
-    crate::app::gutter_v_id(ui, "edit-left-gutter", left.max.x, body.min.y, body.max.y, &mut app.project_w);
-
-    let _ = monitor_panel(app, ui, program);
-    crate::app::gutter_h_id(ui, "edit-timeline-gutter", program.max.y, centre.min.x, centre.max.x, &mut app.timeline_h);
-    timeline_panel(app, ui, timeline);
-
-    crate::app::gutter_v_id(ui, "edit-inspector-gutter", inspector.min.x, body.min.y, body.max.y, &mut app.inspector_w);
-    inspector_panel(app, ui, inspector);
+    // The Editing workspace is a dock layout (T92): the tree decides each
+    // panel's rect, the panels draw inside it, and the splitters are
+    // registered last so their bands sit above the panel edges.
+    let layout = crate::dock::layout(&app.edit_layout, body);
+    for (panel, rect) in &layout.panels {
+        crate::panels::show(app, ui, *panel, *rect);
+    }
+    crate::dock::interact(ui, &mut app.edit_layout, &layout.splitters);
 }
 
 /// Generators the engine has commands for (undoable, with the registry's
@@ -2146,7 +2126,7 @@ fn draw_waveform(painter: &egui::Painter, rect: egui::Rect, peaks: &[f32], media
     }
 }
 
-fn project_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+pub(crate) fn project_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
     ui.painter().rect_filled(rect, 0.0, ui::BG_PANEL);
     ui.painter().line_segment([rect.left_top(), rect.right_top()], egui::Stroke::new(1.0, ui::LINE_DARK));
     let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("project"));
@@ -2757,7 +2737,7 @@ fn history_browser(app: &mut App, panel: &mut egui::Ui) {
     panel.label(egui::RichText::new(&app.status).size(10.5).color(ui::TEXT_LO));
 }
 
-fn timeline_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+pub(crate) fn timeline_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
     ui.painter().rect_filled(rect, 0.0, ui.visuals().panel_fill);
     ui.painter().line_segment([rect.left_top(), rect.right_top()], egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color));
     let mut header = ui
@@ -4022,7 +4002,7 @@ pub fn monitor_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) -> Opti
 /// The right-hand inspector: the selected clip's controls and the sequence
 /// metadata. It deliberately calls into the same workspaces rather than
 /// duplicating their edit surfaces.
-fn inspector_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
+pub(crate) fn inspector_panel(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
     ui.painter().rect_filled(rect, 0.0, ui::BG_PANEL);
     ui.painter().line_segment([rect.left_top(), rect.right_top()], egui::Stroke::new(1.0, ui::LINE_DARK));
     let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("inspector"));
