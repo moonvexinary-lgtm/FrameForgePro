@@ -4445,10 +4445,20 @@ fn save_layout_as_load_and_reset_restore_a_workspace_layout_across_a_restart() {
     h.app.load_layouts(path.clone());
     drag_splitter(&mut h, egui::Id::new("ff-dock-split-r"), Vec2::new(80.0, 0.0));
 
+    assert!((edit_column_x(&h) - 400.0).abs() <= 1.0, "the drag moved the column first, to {}", edit_column_x(&h));
+
     h.app.save_layout_as("Wide bin");
+    assert_eq!(h.app.status, "Layout \"Wide bin\" saved");
     h.app.reset_workspace_layout();
+    assert_eq!(h.app.layouts.get(&crate::app::Workspace::Edit), Some(&crate::dock::Node::editing()), "Reset put the default tree back: {}", h.app.status);
     h.frame(Vec::new());
-    assert!((edit_column_x(&h) - 320.0).abs() <= 1.0, "Reset Workspace restored the default column");
+    assert!(
+        (edit_column_x(&h) - 320.0).abs() <= 1.0,
+        "Reset Workspace restored the default column, not {} (status: {}; tree: {:?})",
+        edit_column_x(&h),
+        h.app.status,
+        h.app.layouts.get(&crate::app::Workspace::Edit)
+    );
 
     let index = h.app.saved_layouts.iter().position(|saved| saved.name == "Wide bin").expect("Save Layout As kept the layout");
     h.app.load_saved_layout(index);
