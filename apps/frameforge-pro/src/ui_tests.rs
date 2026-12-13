@@ -4326,3 +4326,52 @@ fn a_splitter_stops_at_its_panels_minimum_size() {
     let bottom = SCREEN.y - crate::app::STATUS_H;
     assert!((bottom - edge - 180.0).abs() <= 1.0, "the timeline stopped at its minimum height, edge at {edge}");
 }
+
+/// Show `workspace` and let it lay out (the first pass after a switch is
+/// layout-only for some panels).
+fn show_workspace(h: &mut Harness, workspace: crate::app::Workspace) {
+    h.app.workspace = workspace;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+}
+
+#[test]
+fn every_split_workspace_has_its_own_dock_layout_that_keeps_its_splits() {
+    use crate::app::Workspace;
+    let (mut h, _) = seeded();
+    h.app.selection = Some(v1_id(&h.app));
+    let root = egui::Id::new("ff-dock-split-r");
+
+    for workspace in [Workspace::Effects, Workspace::Color, Workspace::Compositing, Workspace::Text, Workspace::Masking] {
+        let name = workspace.label();
+        show_workspace(&mut h, workspace);
+        let before = drag_splitter(&mut h, root, Vec2::new(40.0, 0.0));
+        let moved = h.rect_of(root).unwrap_or_else(|| panic!("{name} lost its root splitter")).center();
+        assert!((moved.x - (before.x + 40.0)).abs() <= 1.0, "{name}: the root split followed the pointer: {} -> {}", before.x, moved.x);
+
+        show_workspace(&mut h, Workspace::Edit);
+        show_workspace(&mut h, workspace);
+        let back = h.rect_of(root).unwrap_or_else(|| panic!("{name} lost its root splitter after the round trip")).center();
+        assert_eq!(back, moved, "{name} kept its split across a trip to Edit");
+    }
+
+    // Each workspace owns its layout: none of those drags moved Edit's split.
+    show_workspace(&mut h, Workspace::Edit);
+    let edit = h.rect_of(root).expect("Edit's root splitter").center();
+    assert!((edit.x - 320.0).abs() <= 1.0, "Edit's media column is still 320 pt, not {}", edit.x);
+}
+
+#[test]
+fn the_single_panel_workspaces_fill_the_body_through_the_dock() {
+    use crate::app::Workspace;
+    let (mut h, _) = seeded();
+    let root = egui::Id::new("ff-dock-split-r");
+
+    show_workspace(&mut h, Workspace::Audio);
+    assert!(h.rect_of(egui::Id::new("ff-mix-mute-0")).is_some(), "the mixer's first strip is laid out");
+    assert!(h.rect_of(root).is_none(), "one panel has no splitter");
+
+    show_workspace(&mut h, Workspace::Export);
+    assert!(h.rect_of(egui::Id::new("ff-export-audio")).is_some(), "the export panel is laid out");
+    assert!(h.rect_of(root).is_none(), "one panel has no splitter");
+}
