@@ -602,6 +602,51 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T93 - every workspace on the dock (CI-verified, run 49161721733)
+
+Step B3 of the dockable-shell plan. The seven workspaces T92 left on fixed
+rects now lay out through one driver, `panels::show_layout(app, ui,
+workspace, body)`, over their own dock tree. `App::layouts` keeps one tree
+per `Workspace`, made from `dock::Node::default_for(workspace)` the first
+time it is shown and kept for the session, so a split dragged in one
+workspace never moves another's. The registry grows from five panels to
+eighteen (Effects list/controls, Color monitor/stack, Audio mixer,
+Compositing media/layers, Text & Graphics list/inspector, Masking
+tools/canvas/inspector, Export), and each panel finds its own clip or item
+(`effects::current_item`, `compositing::current_item`,
+`masking::current_clip`, `app.graphics_clip`) rather than taking it from
+the workspace that drew it, so a panel can later move between layouts.
+
+Each default reproduces the old fixed widths at 1600x816: Effects 300 |
+1300, Color 380 | 1220, Compositing 320 | 880 | 400, Text & Graphics 300 |
+920 | 380, Masking 320 | 900 | 380; Audio and Export are one panel. Three
+workspace wrappers stay: Effects and Color keep their workspace-wide
+"nothing selected" screens, Effects keeps its one-gesture undo snapshot
+around both its panels, and Text picks its graphic before the panels draw.
+The Color workspace's gutter wrote the pointer's absolute x into
+`color_stack_w`; a splitter replaces it, and `gutter_v`, `gutter_v_id` and
+`color_stack_w` are gone.
+
+- **Tests**: `ui_tests::every_split_workspace_has_its_own_dock_layout_that_keeps_its_splits`
+  drags the root splitter of Effects, Color, Compositing, Text & Graphics and
+  Masking by 40 pt, checks each followed within a point and is unchanged
+  after a trip to Edit, then that Edit's column is still 320 pt;
+  `ui_tests::the_single_panel_workspaces_fill_the_body_through_the_dock`
+  checks Audio and Export lay out their panel with no splitter.
+  `dock::tests::every_workspace_default_reproduces_its_old_widths_and_fits_1280_by_720`
+  pins every default's widths and that no panel of any workspace falls
+  below its minimum at 1280x720.
+- **History**: red `d927247` failed on exactly the missing Effects splitter
+  (run 49161540672: 237 passed, including the single-panel test, which
+  holds on the old code too); green `371a015` (run 49161721733).
+- **Limits**: layouts are session state (B4); the panels a workspace shows
+  are fixed by its default tree until tab moves and drops land (B5); a
+  panel's context still follows the app's selection, not the workspace it
+  sits in.
+- **CI**: run 49161721733 - fmt, clippy `-D warnings`, check, test, release
+  build and the binary self-test. The app crate has **239** `#[test]`s
+  (236 + 1 dock unit + 2 UI), counted from source.
+
 ## T92 - the Editing workspace on a dock tree (CI-verified, run 49158095723)
 
 Step B2 of the dockable-shell plan. The Editing workspace sliced its body
