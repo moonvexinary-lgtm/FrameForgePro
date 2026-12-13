@@ -4209,3 +4209,59 @@ fn the_compositing_workspace_adds_toggles_and_removes_comp_layers() {
     h.press(Key::Z, command(false));
     assert_eq!(layers(&h).len(), 1, "one Ctrl+Z restores the removed layer");
 }
+
+#[test]
+fn ctrl_y_redoes_through_the_keymap_like_ctrl_shift_z() {
+    let (mut h, _) = seeded();
+
+    h.press(Key::Z, command(false));
+    assert_eq!(video_clips(&h.app), 0, "Ctrl+Z undid the placement");
+
+    h.press(Key::Y, command(false));
+    assert_eq!(video_clips(&h.app), 1, "Ctrl+Y redoes it, the second Redo binding");
+    assert!(h.app.status.starts_with("Redo "), "the frame ran the redo path: {}", h.app.status);
+}
+
+#[test]
+fn shift_delete_ripple_deletes_the_selected_clip_through_the_keymap() {
+    let (mut h, _) = seeded();
+    let (_, clip) = timeline_at(&mut h, 40.0);
+    h.click_at(clip.center());
+    assert_eq!(h.app.selection, Some(v1_id(&h.app)), "the pointer selected the clip");
+
+    h.press(Key::Delete, Modifiers { shift: true, ..Modifiers::NONE });
+
+    assert_eq!(video_clips(&h.app), 0, "Shift+Delete removed the selected clip");
+    assert!(h.app.status.starts_with("Ripple deleted"), "the frame ran ripple delete, not plain delete: {}", h.app.status);
+}
+
+#[test]
+fn i_and_o_mark_the_program_in_and_out_with_no_source_open() {
+    let (mut h, _) = seeded();
+    assert!(h.app.session.state.source_item.is_none(), "no source clip is open in the fixture");
+
+    h.app.playhead = Tick(TICKS_PER_SECOND);
+    h.press(Key::I, Modifiers::NONE);
+    assert_eq!(h.app.status, "Sequence In marked");
+
+    h.app.playhead = Tick(3 * TICKS_PER_SECOND);
+    h.press(Key::O, Modifiers::NONE);
+    assert_eq!(h.app.status, "Sequence Out marked");
+
+    h.press(Key::Z, command(false));
+    assert!(h.app.status.starts_with("Undo "), "the Out mark was one undoable step: {}", h.app.status);
+}
+
+#[test]
+fn space_starts_and_stops_program_playback_through_the_keymap() {
+    let (mut h, _) = seeded();
+    h.app.playhead = Tick::ZERO;
+
+    h.press(Key::Space, Modifiers::NONE);
+    assert!(h.app.playing, "Space started playback");
+    assert!(h.app.status.starts_with("Playing"), "through the transport's start path: {}", h.app.status);
+
+    h.press(Key::Space, Modifiers::NONE);
+    assert!(!h.app.playing, "a second Space stopped it");
+    assert_eq!(h.app.status, "Stopped");
+}
