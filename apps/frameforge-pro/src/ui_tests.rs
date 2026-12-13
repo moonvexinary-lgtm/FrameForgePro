@@ -4612,3 +4612,83 @@ fn dropping_a_lone_panel_on_its_own_area_changes_nothing() {
     drag_tab(&mut h, "program-monitor", Pos2::new(program.left() + 20.0, program.center().y));
     assert_eq!(edit_shape(&h), EDIT_DEFAULT_SHAPE, "an edge of its own area");
 }
+
+// ---- toolbar and transport: tools change what a timeline click does ---------
+
+/// The V1 clips' start times, in timeline order.
+fn v1_starts(app: &App) -> Vec<Tick> {
+    let seq = app.sequence().expect("a sequence");
+    let mut starts: Vec<Tick> = seq.video_tracks[0].items.iter().map(|item| item.start).collect();
+    starts.sort();
+    starts
+}
+
+#[test]
+fn the_razor_tool_cuts_the_clicked_clip_at_the_pointer_and_the_selection_tool_does_not() {
+    let (mut h, _) = seeded();
+    let (_, clip) = timeline_at(&mut h, 40.0);
+    settle(&mut h);
+    // Four seconds into the clip, on a whole frame at 24 fps.
+    let at = Pos2::new(clip.left() + 4.0 * 40.0, clip.center().y);
+    h.click_at(at);
+    assert_eq!(video_clips(&h.app), 1, "the Selection tool selects; it does not cut");
+
+    h.click(egui::Id::new("ff-tool-razor"));
+    h.click_at(at);
+    assert_eq!(video_clips(&h.app), 2, "the Razor tool cut the clicked clip");
+    assert_eq!(audio_clips(&h.app), 2, "and its linked audio, like Premiere's razor");
+    assert_eq!(v1_starts(&h.app), vec![Tick::ZERO, Tick(4 * TICKS_PER_SECOND)], "the cut is where the pointer was");
+
+    // A drag with the razor neither moves nor trims a clip.
+    settle(&mut h);
+    let grab = Pos2::new(clip.left() + 2.0 * 40.0, clip.center().y);
+    let path: Vec<Pos2> = (1..=8).map(|step| grab + egui::vec2(step as f32 * 15.0, 0.0)).collect();
+    h.drag(grab, &path);
+    assert_eq!(v1_starts(&h.app), vec![Tick::ZERO, Tick(4 * TICKS_PER_SECOND)], "a razor drag moved a clip");
+
+    // V goes back to Selection: the same click selects instead of cutting.
+    h.press(Key::V, Modifiers::NONE);
+    h.click_at(Pos2::new(clip.left() + 6.0 * 40.0, clip.center().y));
+    assert_eq!(video_clips(&h.app), 2, "V switched back to the Selection tool");
+    // C is the Razor tool's key.
+    h.press(Key::C, Modifiers::NONE);
+    h.click_at(Pos2::new(clip.left() + 6.0 * 40.0, clip.center().y));
+    assert_eq!(video_clips(&h.app), 3, "C switched to the Razor tool");
+
+    h.click(egui::Id::new("ff-tool-selection"));
+    h.click_at(Pos2::new(clip.left() + 8.0 * 40.0, clip.center().y));
+    assert_eq!(video_clips(&h.app), 3, "the Selection chip switched back");
+}
+
+#[test]
+fn the_monitor_transport_and_its_keys_move_the_playhead_through_one_path() {
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    let end = h.app.sequence_end();
+    let frame = FrameRate::FPS_24.tick_of(1);
+    assert!(end > frame, "the fixture has a clip");
+
+    h.click(egui::Id::new("ff-transport-end"));
+    assert_eq!(h.app.playhead, end, "go to end");
+    h.click(egui::Id::new("ff-transport-back"));
+    assert_eq!(h.app.playhead, FrameRate::FPS_24.tick_of(FrameRate::FPS_24.frame_at(end) - 1), "one frame back");
+    h.click(egui::Id::new("ff-transport-start"));
+    assert_eq!(h.app.playhead, Tick::ZERO, "go to start");
+    h.click(egui::Id::new("ff-transport-forward"));
+    assert_eq!(h.app.playhead, frame, "one frame forward");
+
+    h.press(Key::End, Modifiers::NONE);
+    assert_eq!(h.app.playhead, end, "End");
+    h.press(Key::Home, Modifiers::NONE);
+    assert_eq!(h.app.playhead, Tick::ZERO, "Home");
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    h.press(Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(h.app.playhead, FrameRate::FPS_24.tick_of(2), "Right steps a frame");
+    h.press(Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(h.app.playhead, frame, "Left steps back a frame");
+
+    h.click(egui::Id::new("ff-transport-play"));
+    assert!(h.app.playing, "the play button starts playback");
+    h.click(egui::Id::new("ff-transport-play"));
+    assert!(!h.app.playing, "and stops it");
+}
