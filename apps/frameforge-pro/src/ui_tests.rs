@@ -4265,3 +4265,64 @@ fn space_starts_and_stops_program_playback_through_the_keymap() {
     assert!(!h.app.playing, "a second Space stopped it");
     assert_eq!(h.app.status, "Stopped");
 }
+
+/// Drag a dock splitter by `delta` from its centre, through waypoints past
+/// egui's click tolerance, and return where its centre was before.
+fn drag_splitter(h: &mut Harness, id: egui::Id, delta: Vec2) -> Pos2 {
+    let from = h.rect_of(id).unwrap_or_else(|| panic!("no dock splitter registered for {id:?}")).center();
+    let path: Vec<Pos2> = (1..=8).map(|step| from + delta * (step as f32 / 8.0)).collect();
+    h.drag(from, &path);
+    h.frame(Vec::new());
+    from
+}
+
+#[test]
+fn the_edit_layout_splitters_follow_the_pointer_and_survive_a_workspace_round_trip() {
+    let (mut h, _) = seeded();
+    h.frame(Vec::new());
+
+    // The media column's right edge: the root split of the Editing layout.
+    let column = egui::Id::new("ff-dock-split-r");
+    let before = drag_splitter(&mut h, column, Vec2::new(80.0, 0.0));
+    let after = h.rect_of(column).expect("the splitter is still laid out").center();
+    assert!((after.x - (before.x + 80.0)).abs() <= 1.0, "the column edge followed the pointer: {} -> {}", before.x, after.x);
+
+    // The inspector's left edge sits inside the right-hand split.
+    let inspector = egui::Id::new("ff-dock-split-rb");
+    let before = drag_splitter(&mut h, inspector, Vec2::new(-60.0, 0.0));
+    let after = h.rect_of(inspector).expect("the splitter is still laid out").center();
+    assert!((after.x - (before.x - 60.0)).abs() <= 1.0, "the inspector edge followed the pointer: {} -> {}", before.x, after.x);
+
+    // The program / timeline edge.
+    let timeline = egui::Id::new("ff-dock-split-rba");
+    let before = drag_splitter(&mut h, timeline, Vec2::new(0.0, -50.0));
+    let after = h.rect_of(timeline).expect("the splitter is still laid out").center();
+    assert!((after.y - (before.y - 50.0)).abs() <= 1.0, "the timeline edge followed the pointer: {} -> {}", before.y, after.y);
+
+    let kept = [h.rect_of(column).unwrap().center(), h.rect_of(inspector).unwrap().center(), h.rect_of(timeline).unwrap().center()];
+    h.click(egui::Id::new("ff-ws-effects"));
+    h.frame(Vec::new());
+    h.click(egui::Id::new("ff-ws-editing"));
+    h.frame(Vec::new());
+    let back = [h.rect_of(column).unwrap().center(), h.rect_of(inspector).unwrap().center(), h.rect_of(timeline).unwrap().center()];
+    assert_eq!(back, kept, "the Editing layout kept every split across Edit -> Effects -> Edit");
+}
+
+#[test]
+fn a_splitter_stops_at_its_panels_minimum_size() {
+    let (mut h, _) = seeded();
+    h.frame(Vec::new());
+
+    // Drag the media column's edge far left: the column keeps its 260 pt floor.
+    let column = egui::Id::new("ff-dock-split-r");
+    drag_splitter(&mut h, column, Vec2::new(-400.0, 0.0));
+    let at = h.rect_of(column).expect("the splitter is still laid out").center().x;
+    assert!((at - 260.0).abs() <= 1.0, "the media column stopped at its minimum width, not {at}");
+
+    // Drag the timeline edge far down: the timeline keeps its 180 pt floor.
+    let timeline = egui::Id::new("ff-dock-split-rba");
+    drag_splitter(&mut h, timeline, Vec2::new(0.0, 600.0));
+    let edge = h.rect_of(timeline).expect("the splitter is still laid out").center().y;
+    let bottom = SCREEN.y - crate::app::STATUS_H;
+    assert!((bottom - edge - 180.0).abs() <= 1.0, "the timeline stopped at its minimum height, edge at {edge}");
+}
