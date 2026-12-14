@@ -4636,70 +4636,130 @@ fn v1_starts(app: &App) -> Vec<Tick> {
 #[test]
 fn the_razor_tool_cuts_the_clicked_clip_at_the_pointer_and_the_selection_tool_does_not() {
     let (mut h, _) = seeded();
+    trace_step(1);
     let (_, clip) = timeline_at(&mut h, 40.0);
+    trace_step(2);
     settle(&mut h);
+    trace_step(3);
     // Four seconds into the clip, on a whole frame at 24 fps.
     let at = Pos2::new(clip.left() + 4.0 * 40.0, clip.center().y);
+    trace_step(4);
     h.click_at(at);
+    trace_step(5);
     assert_eq!(video_clips(&h.app), 1, "the Selection tool selects; it does not cut");
+    trace_step(6);
 
     h.click(egui::Id::new("ff-tool-razor"));
+    trace_step(7);
     h.click_at(at);
+    trace_step(8);
     assert_eq!(video_clips(&h.app), 2, "the Razor tool cut the clicked clip");
+    trace_step(9);
     assert_eq!(audio_clips(&h.app), 2, "and its linked audio, like Premiere's razor");
+    trace_step(10);
     assert_eq!(v1_starts(&h.app), vec![Tick::ZERO, Tick(4 * TICKS_PER_SECOND)], "the cut is where the pointer was");
+    trace_step(11);
 
     // A drag with the razor neither moves nor trims a clip.
     settle(&mut h);
+    trace_step(12);
     let grab = Pos2::new(clip.left() + 2.0 * 40.0, clip.center().y);
+    trace_step(13);
     let path: Vec<Pos2> = (1..=8).map(|step| grab + egui::vec2(step as f32 * 15.0, 0.0)).collect();
+    trace_step(14);
     h.drag(grab, &path);
+    trace_step(15);
     assert_eq!(v1_starts(&h.app), vec![Tick::ZERO, Tick(4 * TICKS_PER_SECOND)], "a razor drag moved a clip");
+    trace_step(16);
 
     // V goes back to Selection: the same click selects instead of cutting.
     h.press(Key::V, Modifiers::NONE);
+    trace_step(17);
     h.click_at(Pos2::new(clip.left() + 6.0 * 40.0, clip.center().y));
+    trace_step(18);
     assert_eq!(video_clips(&h.app), 2, "V switched back to the Selection tool");
+    trace_step(19);
     // C is the Razor tool's key.
     h.press(Key::C, Modifiers::NONE);
+    trace_step(20);
     h.click_at(Pos2::new(clip.left() + 6.0 * 40.0, clip.center().y));
+    trace_step(21);
     assert_eq!(video_clips(&h.app), 3, "C switched to the Razor tool");
+    trace_step(22);
 
     h.click(egui::Id::new("ff-tool-selection"));
+    trace_step(23);
     h.click_at(Pos2::new(clip.left() + 8.0 * 40.0, clip.center().y));
+    trace_step(24);
     assert_eq!(video_clips(&h.app), 3, "the Selection chip switched back");
+    trace_step(25);
 }
 
 #[test]
 fn the_monitor_transport_and_its_keys_move_the_playhead_through_one_path() {
     let _audio = audio_output();
+    trace_step(26);
     let (mut h, _) = seeded();
+    trace_step(27);
     settle(&mut h);
+    trace_step(28);
     let end = h.app.sequence_end();
+    trace_step(29);
     let frame = FrameRate::FPS_24.tick_of(1);
+    trace_step(30);
     assert!(end > frame, "the fixture has a clip");
+    trace_step(31);
 
     h.click(egui::Id::new("ff-transport-end"));
+    trace_step(32);
     assert_eq!(h.app.playhead, end, "go to end");
+    trace_step(33);
     h.click(egui::Id::new("ff-transport-back"));
+    trace_step(34);
     assert_eq!(h.app.playhead, FrameRate::FPS_24.tick_of(FrameRate::FPS_24.frame_at(end) - 1), "one frame back");
+    trace_step(35);
     h.click(egui::Id::new("ff-transport-start"));
+    trace_step(36);
     assert_eq!(h.app.playhead, Tick::ZERO, "go to start");
+    trace_step(37);
     h.click(egui::Id::new("ff-transport-forward"));
+    trace_step(38);
     assert_eq!(h.app.playhead, frame, "one frame forward");
+    trace_step(39);
 
     h.press(Key::End, Modifiers::NONE);
+    trace_step(40);
     assert_eq!(h.app.playhead, end, "End");
+    trace_step(41);
     h.press(Key::Home, Modifiers::NONE);
+    trace_step(42);
     assert_eq!(h.app.playhead, Tick::ZERO, "Home");
+    trace_step(43);
     h.press(Key::ArrowRight, Modifiers::NONE);
+    trace_step(44);
     h.press(Key::ArrowRight, Modifiers::NONE);
+    trace_step(45);
     assert_eq!(h.app.playhead, FrameRate::FPS_24.tick_of(2), "Right steps a frame");
+    trace_step(46);
     h.press(Key::ArrowLeft, Modifiers::NONE);
+    trace_step(47);
     assert_eq!(h.app.playhead, frame, "Left steps back a frame");
+    trace_step(48);
 
     h.click(egui::Id::new("ff-transport-play"));
+    trace_step(49);
     assert!(h.app.playing, "the play button starts playback");
+    trace_step(50);
     h.click(egui::Id::new("ff-transport-play"));
+    trace_step(51);
     assert!(!h.app.playing, "and stops it");
+    trace_step(52);
+}
+
+/// TEMPORARY (T96 crash hunt): note a step on stderr without libtest's
+/// capture, so it survives a crash of the test process.
+fn trace_step(step: u32) {
+    use std::io::Write;
+    let name = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(std::io::stderr().lock(), "TRACE {name} step {step}");
 }
