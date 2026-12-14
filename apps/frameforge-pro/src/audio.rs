@@ -124,6 +124,13 @@ impl Player {
         }
     }
 
+    /// A player that never opens the device: every play falls back to the
+    /// wall clock with `why` as the reason, as on a machine with no device.
+    #[cfg(test)]
+    pub fn without_device(why: &str) -> Player {
+        Player { note: Some(why.to_string()), ..Player::new() }
+    }
+
     /// The playback position as ticks: exactly the audio the device consumed.
     pub fn position(&self) -> Tick {
         Tick::from_units(self.played.load(Ordering::Relaxed) as i64, i64::from(self.device_rate))
