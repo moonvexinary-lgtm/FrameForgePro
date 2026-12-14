@@ -378,6 +378,19 @@ mod tests {
     }
 
     #[test]
+    fn the_program_clock_counts_from_where_playback_started() {
+        let mut project = Project::new("audio");
+        let tone = media_item(&mut project, Generator::Tone { hz: 440.0, db: -12.0 });
+        let mut player = super::Player::without_device("no device in this test");
+        let start = Tick(TICKS_PER_SECOND / 2);
+        assert!(player.play_item(sources(&project), tone, start, Tick(2 * TICKS_PER_SECOND)).is_err(), "no device: the caller uses the wall clock");
+        // As if the sound card had consumed one second at 48 kHz.
+        player.played.store(48_000, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(player.position(), Tick(TICKS_PER_SECOND), "position is the audio consumed since play began");
+        assert_eq!(player.clock(), start + Tick(TICKS_PER_SECOND), "the clock is where playback started plus that");
+    }
+
+    #[test]
     fn item_audio_renders_the_media_sound() {
         let mut project = Project::new("audio");
         let tone = media_item(&mut project, Generator::Tone { hz: 440.0, db: -12.0 });
