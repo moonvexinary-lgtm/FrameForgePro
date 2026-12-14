@@ -4252,8 +4252,18 @@ fn i_and_o_mark_the_program_in_and_out_with_no_source_open() {
     assert!(h.app.status.starts_with("Undo "), "the Out mark was one undoable step: {}", h.app.status);
 }
 
+/// Held by every test that starts real playback, which opens the audio
+/// output. Two of those running at once crashed the test process with an
+/// access violation on CI (run 49181148262), so they take turns.
+static AUDIO_OUTPUT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn audio_output() -> std::sync::MutexGuard<'static, ()> {
+    AUDIO_OUTPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn space_starts_and_stops_program_playback_through_the_keymap() {
+    let _audio = audio_output();
     let (mut h, _) = seeded();
     h.app.playhead = Tick::ZERO;
 
@@ -4662,6 +4672,7 @@ fn the_razor_tool_cuts_the_clicked_clip_at_the_pointer_and_the_selection_tool_do
 
 #[test]
 fn the_monitor_transport_and_its_keys_move_the_playhead_through_one_path() {
+    let _audio = audio_output();
     let (mut h, _) = seeded();
     settle(&mut h);
     let end = h.app.sequence_end();
