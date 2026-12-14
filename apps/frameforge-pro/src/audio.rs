@@ -106,6 +106,8 @@ pub struct Player {
     channels: u16,
     /// Why there is no stream (shown in the status bar).
     note: Option<String>,
+    /// Where the current play started, in the timeline it plays.
+    origin: Tick,
 }
 
 impl Player {
@@ -121,6 +123,7 @@ impl Player {
             device_rate: SEQUENCE_RATE,
             channels: 2,
             note: None,
+            origin: Tick::ZERO,
         }
     }
 
@@ -134,6 +137,12 @@ impl Player {
     /// The playback position as ticks: exactly the audio the device consumed.
     pub fn position(&self) -> Tick {
         Tick::from_units(self.played.load(Ordering::Relaxed) as i64, i64::from(self.device_rate))
+    }
+
+    /// Where the device has got to: where the play started plus
+    /// [`Player::position`]. The Program playhead follows this.
+    pub fn clock(&self) -> Tick {
+        self.origin + self.position()
     }
 
     /// True when the mix has been rendered to the end and the queue is drained.
@@ -162,6 +171,7 @@ impl Player {
     /// rendered by `mix`, and count the device frames consumed as the clock.
     fn start(&mut self, start: Tick, end: Tick, mix: impl Fn(i64, usize) -> Vec<f32> + Send + 'static) -> Result<(), String> {
         self.stop();
+        self.origin = start;
         if let Some(why) = &self.note {
             return Err(why.clone());
         }

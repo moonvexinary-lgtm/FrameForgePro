@@ -1088,7 +1088,9 @@ impl App {
                     self.stop_playback();
                 }
             } else {
-                self.playhead = self.player.position();
+                // Where Play started plus what the device has played (T96;
+                // position() alone restarted the playhead from zero).
+                self.playhead = self.player.clock();
                 if self.playhead >= self.sequence_end() || self.player.is_finished() {
                     self.playhead = self.sequence_end();
                     self.stop_playback();
