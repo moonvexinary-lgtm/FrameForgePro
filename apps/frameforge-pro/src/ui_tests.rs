@@ -4765,3 +4765,31 @@ fn trace_step(step: u32) {
     let name = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(std::io::stderr().lock(), "TRACE {name} step {step}");
 }
+
+/// TEMPORARY (T96 crash hunt): Space, which passes from frame 0, from frame 1.
+#[test]
+fn probe_space_from_frame_one() {
+    let _audio = audio_output();
+    let (mut h, _) = seeded();
+    h.app.playhead = FrameRate::FPS_24.tick_of(1);
+    trace_step(901);
+    h.press(Key::Space, Modifiers::NONE);
+    trace_step(902);
+    h.press(Key::Space, Modifiers::NONE);
+    trace_step(903);
+}
+
+/// TEMPORARY (T96 crash hunt): the Play button, which crashes from frame 1,
+/// from frame 0.
+#[test]
+fn probe_play_button_from_frame_zero() {
+    let _audio = audio_output();
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    h.app.playhead = Tick::ZERO;
+    trace_step(951);
+    h.click(egui::Id::new("ff-transport-play"));
+    trace_step(952);
+    h.click(egui::Id::new("ff-transport-play"));
+    trace_step(953);
+}
