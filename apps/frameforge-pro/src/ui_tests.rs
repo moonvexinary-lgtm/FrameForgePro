@@ -4635,6 +4635,8 @@ fn v1_starts(app: &App) -> Vec<Tick> {
 
 #[test]
 fn the_razor_tool_cuts_the_clicked_clip_at_the_pointer_and_the_selection_tool_does_not() {
+    // TEMPORARY (T96 crash hunt): never alongside the transport test.
+    let _audio = audio_output();
     let (mut h, _) = seeded();
     trace_step(1);
     let (_, clip) = timeline_at(&mut h, 40.0);
