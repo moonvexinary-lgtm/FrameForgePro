@@ -602,6 +602,70 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T96 - Selection and Razor tools; transport through actions; the audio clock fix (CI-verified, run 49313931710)
+
+Step B6 of the dockable-shell plan. `App::tool` is the timeline tool
+(`app::Tool`): Selection keeps the old clicks and drags; with Razor, a
+click on a clip runs `timeline.razor` on the whole frame under the pointer
+(`edit::razor_clip`), cutting the clip and what it is linked to, a drag
+never starts a move or trim, and the pointer is a crosshair over clips.
+The tools are the `ff-tool-selection` / `ff-tool-razor` chips in the
+timeline header and V / C (`Action::SelectionTool`, `Action::RazorTool`).
+The header's old "Razor" button, which added an edit on every track at the
+playhead, is relabelled "Add Edit" and dispatches `Action::AddEdit`. The
+Program monitor's transport buttons dispatch `GoToStart`, `StepBack`,
+`PlayPause`, `StepForward` and `GoToEnd` and are named `ff-transport-*` by
+hover overlays; Home, End and the bare Left/Right arrows are their keys
+(Edit workspace, not while typing).
+
+The tool rule from the plan holds: each tool changes what a timeline click
+or drag does, and the test proves it.
+
+A playback bug found on the way: with a sound card, the frame loop set the
+Program playhead to `Player::position()`, the audio consumed since Play,
+so Play from the middle of a sequence restarted the playhead from zero.
+The player now records where each play starts and `Player::clock()` is
+that plus `position()`; Program follows `clock()`. The Source monitor
+already added its own start, and the wall-clock fallback was right.
+
+- **Tests**: `ui_tests::the_razor_tool_cuts_the_clicked_clip_at_the_pointer_and_the_selection_tool_does_not`
+  (a Selection click does not cut; a Razor click cuts V1 and A1 at 4 s; a
+  Razor drag moves nothing; V, C and both chips switch tools);
+  `ui_tests::the_monitor_transport_and_its_keys_move_the_playhead_through_one_path`
+  (all five buttons and Home/End/Left/Right; Play on the wall clock);
+  `keymap::tests::the_t96_keys_fire_only_on_their_own_chords` (the six
+  new bindings over every key and modifier, none on a legacy chord; the
+  legacy-oracle test still pins the 26 T91 actions);
+  `audio::tests::the_program_clock_counts_from_where_playback_started`.
+- **History**: red `4323ce0` failed on exactly the missing controls (run
+  49178405479: 253 passed, the two new UI tests found no `ff-tool-razor` /
+  `ff-transport-end`). The implementation `c4e8479` passed fmt, clippy and
+  check but the app's test binary died with STATUS_ACCESS_VIOLATION (runs
+  49178554906, 49181148262, 49187620957). Temporary step traces written
+  past the test capture (`a3cf163`, run 49194344388), a lock serializing
+  the two new tests (`866d530`, run 49215117534) and two probes (`7c1657d`,
+  run 49222196263: Play from frame 0 passed, Space from frame 1 crashed)
+  put the crash on starting real playback in a test that was not the first
+  in the process to open the audio device. No Rust code on that path is
+  `unsafe`; the fault is in the native audio stack on the runner, most
+  likely from a second device open in one process (the shipped app opens
+  its stream once and keeps it). `5fb49ce` gives the transport test
+  `Player::without_device` (test-only, the same wall-clock fallback as a
+  machine with no device) and removes all the crash-hunt code; it passed
+  with that test playing from frame 1, which rules out the start position
+  as the cause. The clock fix's red `41cd2e7` was a compile failure (no
+  `clock()`) and got no CI run of its own, because it was pushed with its
+  fix; green `f712996` (run 49313931710).
+- **Limits**: Selection and Razor only (no ripple, roll, slip or slide
+  tools yet; those stay keyboard nudges); the Razor cuts one clip and its
+  links, not every track (Add Edit does that); both arrows in one frame
+  step back and forward; only the Space test drives the real audio device
+  in tests, and the crash it avoids is diagnosed, not fixed, because it is
+  native and only seen on the CI runner.
+- **CI**: run 49313931710 - fmt, clippy `-D warnings`, check, test, release
+  build and the binary self-test. The app crate has **257** `#[test]`s
+  (253 + 2 UI + 1 keymap + 1 audio), counted from source.
+
 ## T95 - dock tab groups: drag a tab to stack or split (CI-verified, run 49175169974)
 
 Step B5 of the dockable-shell plan. Every dock area - a single panel or a
