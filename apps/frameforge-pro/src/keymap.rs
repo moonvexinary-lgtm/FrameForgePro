@@ -15,8 +15,15 @@
 //! T96 added the timeline tools (V, C) and the transport keys (Home, End and
 //! the bare arrows) after the legacy actions; `the_t96_keys_fire_only_on_their_own_chords`
 //! pins them, and the legacy test still covers the T91 actions unchanged.
+//!
+//! T97 made the map editable: [`Keymap::rebind`] gives an action one new
+//! chord unless another action already answers it, and the map is kept in
+//! `%APPDATA%\FrameForgePro\keymap.json` ([`to_json`], [`read`], [`write`]).
+
+use std::path::{Path, PathBuf};
 
 use egui::{Key, Modifiers};
+use serde_json::{Value, json};
 
 /// Something a shortcut (or a menu item, or a toolbar button) can do.
 ///
@@ -121,6 +128,88 @@ impl Action {
         }
     }
 
+    /// The action's stable name in `keymap.json` and in control ids. Never
+    /// rename one.
+    pub fn key(self) -> &'static str {
+        match self {
+            Action::ApplyDissolve => "apply-dissolve",
+            Action::ApplyCrossfade => "apply-crossfade",
+            Action::Save => "save",
+            Action::SaveAs => "save-as",
+            Action::PlayPause => "play-pause",
+            Action::Undo => "undo",
+            Action::Redo => "redo",
+            Action::RippleDelete => "ripple-delete",
+            Action::Delete => "delete",
+            Action::SlipLeft => "slip-left",
+            Action::SlipRight => "slip-right",
+            Action::SlideLeft => "slide-left",
+            Action::SlideRight => "slide-right",
+            Action::RollLeft => "roll-left",
+            Action::RollRight => "roll-right",
+            Action::AddEdit => "add-edit",
+            Action::AddMarker => "add-marker",
+            Action::NextMarker => "next-marker",
+            Action::MarkIn => "mark-in",
+            Action::MarkOut => "mark-out",
+            Action::GoToIn => "go-to-in",
+            Action::GoToOut => "go-to-out",
+            Action::Insert => "insert",
+            Action::Overwrite => "overwrite",
+            Action::LiftRange => "lift-range",
+            Action::ExtractRange => "extract-range",
+            Action::SelectionTool => "selection-tool",
+            Action::RazorTool => "razor-tool",
+            Action::GoToStart => "go-to-start",
+            Action::GoToEnd => "go-to-end",
+            Action::StepBack => "step-back",
+            Action::StepForward => "step-forward",
+        }
+    }
+
+    /// The action a `keymap.json` name stands for.
+    pub fn from_key(key: &str) -> Option<Action> {
+        Action::ALL.into_iter().find(|action| action.key() == key)
+    }
+
+    /// The action's name in the shortcuts window and in messages.
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::ApplyDissolve => "Apply Video Dissolve",
+            Action::ApplyCrossfade => "Apply Audio Crossfade",
+            Action::Save => "Save",
+            Action::SaveAs => "Save As",
+            Action::PlayPause => "Play / Pause",
+            Action::Undo => "Undo",
+            Action::Redo => "Redo",
+            Action::RippleDelete => "Ripple Delete",
+            Action::Delete => "Delete",
+            Action::SlipLeft => "Slip Left",
+            Action::SlipRight => "Slip Right",
+            Action::SlideLeft => "Slide Left",
+            Action::SlideRight => "Slide Right",
+            Action::RollLeft => "Roll Left",
+            Action::RollRight => "Roll Right",
+            Action::AddEdit => "Add Edit",
+            Action::AddMarker => "Add Marker",
+            Action::NextMarker => "Next Marker",
+            Action::MarkIn => "Mark In",
+            Action::MarkOut => "Mark Out",
+            Action::GoToIn => "Go to In",
+            Action::GoToOut => "Go to Out",
+            Action::Insert => "Insert",
+            Action::Overwrite => "Overwrite",
+            Action::LiftRange => "Lift",
+            Action::ExtractRange => "Extract",
+            Action::SelectionTool => "Selection Tool",
+            Action::RazorTool => "Razor Tool",
+            Action::GoToStart => "Go to Start",
+            Action::GoToEnd => "Go to End",
+            Action::StepBack => "Step Back One Frame",
+            Action::StepForward => "Step Forward One Frame",
+        }
+    }
+
     /// The Alt+arrow nudges: at most one of them runs per frame.
     fn is_nudge(self) -> bool {
         matches!(self, Action::SlipLeft | Action::SlipRight | Action::SlideLeft | Action::SlideRight | Action::RollLeft | Action::RollRight)
@@ -144,6 +233,17 @@ impl Mods {
         Mods { command, shift, alt }
     }
 
+    /// Exactly the modifiers `held`: a chord pressed to rebind an action.
+    pub const fn exact(held: Modifiers) -> Mods {
+        Mods { command: Some(held.command), shift: Some(held.shift), alt: Some(held.alt) }
+    }
+
+    /// Whether some modifier state satisfies both patterns.
+    fn overlaps(self, other: Mods) -> bool {
+        let meet = |a: Option<bool>, b: Option<bool>| a.is_none() || b.is_none() || a == b;
+        meet(self.command, other.command) && meet(self.shift, other.shift) && meet(self.alt, other.alt)
+    }
+
     fn accepts(self, held: Modifiers) -> bool {
         let ok = |want: Option<bool>, have: bool| want.is_none_or(|want| want == have);
         ok(self.command, held.command) && ok(self.shift, held.shift) && ok(self.alt, held.alt)
@@ -156,6 +256,25 @@ pub struct Binding {
     pub action: Action,
     pub key: Key,
     pub mods: Mods,
+}
+
+impl Binding {
+    /// The chord as people write it: `Ctrl+Shift+Z`, `Alt+Left`, `Space`.
+    /// A modifier the binding ignores is left out.
+    pub fn label(&self) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        if self.mods.command == Some(true) {
+            parts.push("Ctrl");
+        }
+        if self.mods.shift == Some(true) {
+            parts.push("Shift");
+        }
+        if self.mods.alt == Some(true) {
+            parts.push("Alt");
+        }
+        parts.push(self.key.name());
+        parts.join("+")
+    }
 }
 
 /// The live keyboard map.
@@ -245,10 +364,132 @@ impl Keymap {
         out
     }
 
+    /// The action, other than `action`, that already answers `key` with a
+    /// modifier state `mods` also accepts.
+    pub fn conflict(&self, action: Action, key: Key, mods: Mods) -> Option<Action> {
+        self.bindings.iter().find(|binding| binding.action != action && binding.key == key && binding.mods.overlaps(mods)).map(|binding| binding.action)
+    }
+
+    /// Make `key` + `mods` the action's only chord, in place of all its old
+    /// ones, unless another action already answers it; then nothing changes
+    /// and that action is returned.
+    pub fn rebind(&mut self, action: Action, key: Key, mods: Mods) -> Result<(), Action> {
+        if let Some(other) = self.conflict(action, key, mods) {
+            return Err(other);
+        }
+        let at = self.bindings.iter().position(|binding| binding.action == action).unwrap_or(self.bindings.len());
+        self.bindings.retain(|binding| binding.action != action);
+        self.bindings.insert(at.min(self.bindings.len()), Binding { action, key, mods });
+        Ok(())
+    }
+
     /// The actions an egui input state fires (see [`Keymap::fired`]).
     pub fn fired_by(&self, input: &egui::InputState, edit_keys_live: bool) -> Vec<Action> {
         self.fired(|key| input.key_pressed(key), input.modifiers, edit_keys_live)
     }
+}
+
+/// The keymap file's format version.
+pub const VERSION: u64 = 1;
+
+/// Why a keymap file was not used.
+#[derive(Debug)]
+pub enum ReadError {
+    /// It could not be read; it is left alone.
+    Io(String),
+    /// It was read but is not a keymap this version understands.
+    Invalid(String),
+}
+
+/// Where the keymap lives: `%APPDATA%\FrameForgePro\keymap.json`, beside
+/// `layouts.json`.
+pub fn default_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("FrameForgePro").join("keymap.json"))
+}
+
+fn mod_json(want: Option<bool>) -> Value {
+    want.map_or(Value::Null, Value::Bool)
+}
+
+/// The whole map as `keymap.json`. A modifier the binding ignores is `null`.
+pub fn to_json(map: &Keymap) -> Value {
+    let bindings: Vec<Value> = map
+        .bindings
+        .iter()
+        .map(|b| {
+            json!({
+                "action": b.action.key(),
+                "key": b.key.name(),
+                "command": mod_json(b.mods.command),
+                "shift": mod_json(b.mods.shift),
+                "alt": mod_json(b.mods.alt),
+            })
+        })
+        .collect();
+    json!({ "version": VERSION, "bindings": bindings })
+}
+
+fn mod_from(binding: &Value, name: &str) -> Result<Option<bool>, String> {
+    match binding.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(on)) => Ok(Some(*on)),
+        Some(_) => Err(format!("modifier \"{name}\" is not true, false or null")),
+    }
+}
+
+/// Read a keymap. Every binding must name a known action and key and two
+/// actions may not answer the same chord; an action the file does not
+/// mention keeps its default chords, so a keymap written before an action
+/// existed still gives that action its key.
+pub fn from_json(value: &Value) -> Result<Keymap, String> {
+    let version = value.get("version").and_then(Value::as_u64).ok_or("no version")?;
+    if version != VERSION {
+        return Err(format!("version {version} is not supported"));
+    }
+    let list = value.get("bindings").and_then(Value::as_array).ok_or("no binding list")?;
+    let mut map = Keymap { bindings: Vec::with_capacity(list.len()) };
+    for binding in list {
+        let action = binding.get("action").and_then(Value::as_str).ok_or("a binding has no action")?;
+        let action = Action::from_key(action).ok_or_else(|| format!("unknown action \"{action}\""))?;
+        let key = binding.get("key").and_then(Value::as_str).ok_or("a binding has no key")?;
+        let key = Key::from_name(key).ok_or_else(|| format!("unknown key \"{key}\""))?;
+        let mods = Mods { command: mod_from(binding, "command")?, shift: mod_from(binding, "shift")?, alt: mod_from(binding, "alt")? };
+        if let Some(other) = map.conflict(action, key, mods) {
+            return Err(format!("{} and {} share {}", other.label(), action.label(), Binding { action, key, mods }.label()));
+        }
+        map.bindings.push(Binding { action, key, mods });
+    }
+    for default in Keymap::defaults().bindings {
+        let mentioned = map.bindings.iter().any(|binding| binding.action == default.action);
+        if !mentioned && map.conflict(default.action, default.key, default.mods).is_none() {
+            map.bindings.push(default);
+        }
+    }
+    Ok(map)
+}
+
+/// Read the keymap file: `Ok(None)` when there is none yet.
+pub fn read(path: &Path) -> Result<Option<Keymap>, ReadError> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(ReadError::Io(error.to_string())),
+    };
+    let value: Value = serde_json::from_str(&text).map_err(|error| ReadError::Invalid(error.to_string()))?;
+    from_json(&value).map(Some).map_err(ReadError::Invalid)
+}
+
+/// Write the keymap file atomically (a temporary file, then a rename).
+pub fn write(path: &Path, map: &Keymap) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let text = serde_json::to_string_pretty(&to_json(map)).map_err(std::io::Error::other)?;
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    std::fs::write(&temporary, text.as_bytes())?;
+    std::fs::rename(&temporary, path)
 }
 
 #[cfg(test)]
@@ -412,6 +653,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_default_map_round_trips_through_keymap_json() {
+        let map = Keymap::defaults();
+        assert_eq!(from_json(&to_json(&map)).expect("the defaults read back"), map);
+        let mut rebound = map.clone();
+        rebound.rebind(Action::RazorTool, Key::R, Mods::exact(Modifiers::NONE)).expect("R is free");
+        assert_eq!(from_json(&to_json(&rebound)).expect("a rebound map reads back"), rebound);
+    }
+
+    #[test]
+    fn a_rebind_replaces_every_old_chord_and_refuses_a_taken_one() {
+        let mut map = Keymap::defaults();
+        let ctrl = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
+        assert_eq!(map.rebind(Action::RazorTool, Key::K, Mods::exact(ctrl)), Err(Action::AddEdit));
+        assert_eq!(map, Keymap::defaults(), "a refused rebind changes nothing");
+        assert_eq!(map.rebind(Action::RazorTool, Key::Space, Mods::exact(ctrl)), Err(Action::PlayPause), "Space answers any modifiers");
+        map.rebind(Action::Redo, Key::R, Mods::exact(ctrl)).expect("Ctrl+R is free");
+        let redo: Vec<String> = map.bindings_for(Action::Redo).map(Binding::label).collect();
+        assert_eq!(redo, vec!["Ctrl+R".to_string()], "both old Redo chords are gone");
+        assert_eq!(map.fired(|k| k == Key::Y, ctrl, true), Vec::<Action>::new(), "Ctrl+Y no longer redoes");
+    }
+
+    #[test]
+    fn a_keymap_file_is_read_strictly_and_keeps_new_actions_defaults() {
+        let refuse = |value: Value| from_json(&value).expect_err("refused");
+        assert!(refuse(json!({"version": 2, "bindings": []})).contains("version 2"));
+        assert!(refuse(json!({"version": 1, "bindings": [{"action": "fly", "key": "F"}]})).contains("fly"));
+        assert!(refuse(json!({"version": 1, "bindings": [{"action": "undo", "key": "NoSuchKey"}]})).contains("NoSuchKey"));
+        assert!(refuse(json!({"version": 1, "bindings": [{"action": "undo", "key": "Z", "command": "yes"}]})).contains("command"));
+        let both = json!({"version": 1, "bindings": [{"action": "undo", "key": "Z"}, {"action": "redo", "key": "Z", "command": true}]});
+        assert!(refuse(both).contains("share"), "Z with any modifiers overlaps Ctrl+Z");
+        // A file that names only Undo: every other action keeps its defaults.
+        let only = from_json(&json!({"version": 1, "bindings": [{"action": "undo", "key": "U", "command": true, "shift": false, "alt": false}]}))
+            .expect("a partial file reads");
+        assert_eq!(only.bindings_for(Action::Undo).map(Binding::label).collect::<Vec<_>>(), vec!["Ctrl+U".to_string()]);
+        assert!(only.bindings_for(Action::RazorTool).any(|b| b.key == Key::C), "an action the file omits keeps its default");
     }
 
     #[test]

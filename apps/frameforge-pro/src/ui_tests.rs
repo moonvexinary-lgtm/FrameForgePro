@@ -4766,3 +4766,42 @@ fn escape_cancels_a_capture_and_reset_restores_every_default() {
     h.press(Key::V, Modifiers::NONE);
     assert_eq!(h.app.tool, Tool::Selection, "Reset gave V back to the Selection tool");
 }
+
+#[test]
+fn a_rebound_shortcut_is_saved_to_keymap_json_and_used_on_the_next_start() {
+    use crate::keymap::{Action, Binding};
+    let path = scratch("keymap-saved").join("keymap.json");
+    let (mut h, _) = seeded();
+    h.app.load_keymap(path.clone());
+    settle(&mut h);
+    open_shortcuts(&mut h);
+    rebind(&mut h, "razor-tool", Key::R, Modifiers::NONE);
+    assert!(path.exists(), "the rebind was written to keymap.json");
+
+    let mut app = App::new();
+    app.load_keymap(path);
+    let chords: Vec<String> = app.keymap.bindings_for(Action::RazorTool).map(Binding::label).collect();
+    assert_eq!(chords, vec!["R".to_string()], "a fresh start uses the saved chord");
+    assert!(app.keymap.bindings_for(Action::SelectionTool).any(|b| b.key == Key::V), "the other shortcuts are unchanged");
+}
+
+#[test]
+fn a_corrupt_keymap_file_falls_back_to_the_defaults_with_a_notice_and_is_kept() {
+    let folder = scratch("keymap-corrupt");
+    let path = folder.join("keymap.json");
+    let kept = folder.join("keymap.json.corrupt");
+    for (case, text) in [
+        ("not json", "{ this is not json"),
+        ("an unknown action", r#"{"version": 1, "bindings": [{"action": "fly", "key": "F"}]}"#),
+        ("a shared chord", r#"{"version": 1, "bindings": [{"action": "undo", "key": "Z"}, {"action": "redo", "key": "Z"}]}"#),
+    ] {
+        std::fs::write(&path, text).expect("write the bad keymap");
+        let _ = std::fs::remove_file(&kept);
+        let mut app = App::new();
+        app.load_keymap(path.clone());
+        assert_eq!(app.keymap, crate::keymap::Keymap::defaults(), "{case}: the defaults are used");
+        assert!(app.status.contains("keymap file could not be used"), "{case}: a notice says so: {}", app.status);
+        assert!(!path.exists() && kept.exists(), "{case}: the bad file is kept beside it as .corrupt");
+        assert_eq!(std::fs::read_to_string(&kept).expect("read the kept file"), text, "{case}: kept byte for byte");
+    }
+}

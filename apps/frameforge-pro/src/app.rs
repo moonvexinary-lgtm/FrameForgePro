@@ -202,6 +202,12 @@ pub struct App {
     pub saved_layouts: Vec<crate::layouts::SavedLayout>,
     /// The name typed into View > Save Layout As.
     pub layout_name_draft: String,
+    /// Where the keymap is saved; `None` in tests that never load one.
+    pub keymap_path: Option<PathBuf>,
+    /// Edit > Keyboard Shortcuts is open (T97).
+    pub shortcuts_open: bool,
+    /// The action whose new chord the next key press sets.
+    pub shortcut_capture: Option<crate::keymap::Action>,
     pub project_tab: ProjectTab,
     pub inspector_tab: InspectorTab,
     pub media_search: String,
@@ -357,6 +363,9 @@ impl App {
             layouts_path: None,
             saved_layouts: Vec::new(),
             layout_name_draft: String::new(),
+            keymap_path: None,
+            shortcuts_open: false,
+            shortcut_capture: None,
             project_tab: ProjectTab::Media,
             inspector_tab: InspectorTab::Controls,
             media_search: String::new(),
@@ -906,6 +915,65 @@ impl App {
         self.layouts_path = Some(path);
     }
 
+    /// Use the keymap at `path` and save changes there. A file that cannot
+    /// be used is renamed `<path>.corrupt` and the defaults are used, with a
+    /// notice; one that cannot be read is left alone and not written.
+    pub fn load_keymap(&mut self, path: PathBuf) {
+        match crate::keymap::read(&path) {
+            Ok(Some(map)) => self.keymap = map,
+            Ok(None) => {}
+            Err(crate::keymap::ReadError::Invalid(why)) => {
+                let mut kept = path.as_os_str().to_owned();
+                kept.push(".corrupt");
+                let kept = PathBuf::from(kept);
+                self.status = match std::fs::rename(&path, &kept) {
+                    Ok(()) => format!("The keymap file could not be used ({why}); using the default shortcuts. The old file is kept as {}", kept.display()),
+                    Err(error) => format!("The keymap file could not be used ({why}); using the default shortcuts. It could not be moved aside ({error})"),
+                };
+            }
+            Err(crate::keymap::ReadError::Io(why)) => {
+                self.status = format!("The keymap file could not be read ({why}); using the default shortcuts for this session");
+                return;
+            }
+        }
+        self.keymap_path = Some(path);
+    }
+
+    /// Write the keymap, if there is a keymap file. A failure is reported.
+    pub fn save_keymap(&mut self) {
+        let Some(path) = self.keymap_path.clone() else { return };
+        if let Err(error) = crate::keymap::write(&path, &self.keymap) {
+            self.status = format!("Could not save the shortcuts ({error})");
+        }
+    }
+
+    /// The chord pressed while the shortcuts window waited for `action`'s:
+    /// Escape cancels; a chord another action answers is refused.
+    pub(crate) fn finish_shortcut_capture(&mut self, action: crate::keymap::Action, key: egui::Key, held: egui::Modifiers) {
+        self.shortcut_capture = None;
+        if key == egui::Key::Escape {
+            self.status = format!("{} keeps its shortcut", action.label());
+            return;
+        }
+        let mods = crate::keymap::Mods::exact(held);
+        let chord = crate::keymap::Binding { action, key, mods }.label();
+        match self.keymap.rebind(action, key, mods) {
+            Ok(()) => {
+                self.status = format!("{} is now {chord}", action.label());
+                self.save_keymap();
+            }
+            Err(other) => self.status = format!("{chord} is already {}; {} keeps its shortcut", other.label(), action.label()),
+        }
+    }
+
+    /// The shortcuts window's Reset: every default chord back.
+    pub(crate) fn reset_shortcuts(&mut self) {
+        self.keymap = crate::keymap::Keymap::defaults();
+        self.shortcut_capture = None;
+        self.status = "Shortcuts reset to the defaults".to_string();
+        self.save_keymap();
+    }
+
     /// Write every workspace layout and the named layouts to the layouts
     /// file, if there is one. A failure is reported, never fatal.
     pub fn save_layouts(&mut self) {
@@ -1111,10 +1179,24 @@ impl App {
         // transition keys are Edit-workspace only and stand down while a text
         // field has focus (they would otherwise fire while typing). Every fired
         // action runs through the one dispatcher the menus will share.
-        let edit_keys_live = self.workspace == Workspace::Edit && !ui.ctx().egui_wants_keyboard_input();
-        let fired = ui.ctx().input(|i| self.keymap.fired_by(i, edit_keys_live));
-        for action in fired {
-            crate::actions::dispatch(self, action);
+        // While the shortcuts window waits for a chord (T97), the next key
+        // press is that chord and nothing is dispatched.
+        if let Some(action) = self.shortcut_capture {
+            let chord = ui.ctx().input(|i| {
+                i.events.iter().find_map(|event| match event {
+                    egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+                    _ => None,
+                })
+            });
+            if let Some((key, held)) = chord {
+                self.finish_shortcut_capture(action, key, held);
+            }
+        } else {
+            let edit_keys_live = self.workspace == Workspace::Edit && !ui.ctx().egui_wants_keyboard_input();
+            let fired = ui.ctx().input(|i| self.keymap.fired_by(i, edit_keys_live));
+            for action in fired {
+                crate::actions::dispatch(self, action);
+            }
         }
 
         // Recovery autosave (throttled; only for saved, dirty projects).
@@ -1189,6 +1271,8 @@ impl App {
             // The Caption editor edits the sequence's captions, which sit on
             // their own tracks beside the timeline.
             crate::captions::show(self, ui);
+            // Edit > Keyboard Shortcuts (T97).
+            crate::shortcuts::show(self, ui);
         }));
         if result.is_err() {
             self.status = "A UI error occurred. The project is intact — save it now.".to_string();
@@ -1247,7 +1331,7 @@ impl App {
                 }
             });
 
-            ui.menu_button("Edit", |ui| {
+            let edit = ui.menu_button("Edit", |ui| {
                 if ui.add_enabled(self.can_undo(), egui::Button::new("Undo")).clicked() {
                     self.undo();
                     ui.close();
@@ -1269,7 +1353,15 @@ impl App {
                     crate::edit::ripple_delete_selected(self);
                     ui.close();
                 }
+                ui.separator();
+                let shortcuts = ui.button("Keyboard Shortcuts...");
+                ui.interact(shortcuts.rect, egui::Id::new("ff-edit-shortcuts"), egui::Sense::hover());
+                if shortcuts.clicked() {
+                    self.shortcuts_open = true;
+                    ui.close();
+                }
             });
+            ui.interact(edit.response.rect, egui::Id::new("ff-menu-edit"), egui::Sense::hover());
 
             ui.menu_button("Clip", |ui| {
                 if ui.button("Roll Left").clicked() {

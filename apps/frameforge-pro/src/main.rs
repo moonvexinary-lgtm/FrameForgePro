@@ -37,6 +37,7 @@ mod roto_bench;
 mod roto_engine;
 mod roto_run;
 mod roto_segment;
+mod shortcuts;
 mod speed;
 mod transitions;
 mod ui;
@@ -86,6 +87,10 @@ fn run_gui() -> ExitCode {
             // user's file.
             if let Some(path) = layouts::default_path() {
                 app.load_layouts(path);
+            }
+            // And the keyboard shortcuts (T97), beside it.
+            if let Some(path) = keymap::default_path() {
+                app.load_keymap(path);
             }
             Ok(Box::new(app))
         }),
