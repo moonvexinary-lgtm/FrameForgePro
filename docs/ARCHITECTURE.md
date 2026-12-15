@@ -602,6 +602,52 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T97 - Edit > Keyboard Shortcuts: rebinding and keymap.json (CI-verified, run 49428615941)
+
+Step B7 of the dockable-shell plan. Edit > Keyboard Shortcuts
+(`ff-edit-shortcuts`, `shortcuts.rs`) lists every `Action` with its chords
+(`Binding::label`, e.g. `Ctrl+Shift+Z`). Set (`ff-shortcut-set-{action}`,
+where the action's stable name is `Action::key`) puts the app in capture:
+the frame loop takes the next key press, with its exact modifiers
+(`Mods::exact`), as the action's only chord and dispatches nothing that
+frame, so the chord being set never also runs. Escape cancels. A chord
+another action answers under some modifier state both bindings accept is
+refused, naming that action (`Keymap::conflict`, `Keymap::rebind`); Space
+answers any modifiers, so no Ctrl+Space can be taken from Play. Reset All
+(`ff-shortcuts-reset`) restores `Keymap::defaults`.
+
+The map is kept in `%APPDATA%\FrameForgePro\keymap.json`, beside
+`layouts.json`, written atomically on every change and read once at launch
+(`keymap::read`, `App::load_keymap`): version 1, each binding a known
+action and egui key name with `command`/`shift`/`alt` as true, false or
+null (ignored). Two actions on one chord, an unknown action or key, or a
+bad modifier make the file unusable: it is kept as `keymap.json.corrupt`
+and the defaults are used, with a notice. An action the file does not
+mention keeps its default chords, so a keymap saved before an action
+existed still gives that action its key.
+
+- **Tests**: `ui_tests::a_shortcut_is_rebound_by_pressing_the_new_chord_and_the_old_one_stops`
+  (Razor to R: C stops, R works); `a_chord_another_action_uses_is_refused_and_nothing_runs_while_capturing`
+  (Ctrl+K refused naming Add Edit, and not run); `escape_cancels_a_capture_and_reset_restores_every_default`;
+  `a_rebound_shortcut_is_saved_to_keymap_json_and_used_on_the_next_start`;
+  `a_corrupt_keymap_file_falls_back_to_the_defaults_with_a_notice_and_is_kept`
+  (bad JSON, an unknown action, a shared chord). `keymap::tests` adds the
+  JSON round trip, rebind/refusal, and the strict reader with defaults for
+  omitted actions.
+- **History**: red `4e55df5` failed on exactly the missing window (run
+  49428069274: 257 passed, the three new UI tests found no `ff-menu-edit`);
+  green `a907209` (run 49428615941). The two persistence UI tests and the
+  three keymap unit tests were written with the implementation, because
+  they call `App::load_keymap`, which the red commit could not name and
+  still compile.
+- **Limits**: one chord per action after a rebind (an action's second
+  default chord, like Redo's Ctrl+Y, goes when it is rebound; Reset brings
+  it back); no per-action reset; menu items do not show their shortcuts
+  yet; the keymap file is written on the frame thread, like layouts.json.
+- **CI**: run 49428615941 - fmt, clippy `-D warnings`, check, test, release
+  build and the binary self-test. The app crate has **265** `#[test]`s
+  (257 + 5 UI + 3 keymap), counted from source.
+
 ## T96 - Selection and Razor tools; transport through actions; the audio clock fix (CI-verified, run 49313931710)
 
 Step B6 of the dockable-shell plan. `App::tool` is the timeline tool
