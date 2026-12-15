@@ -4697,3 +4697,72 @@ fn the_monitor_transport_and_its_keys_move_the_playhead_through_one_path() {
     h.click(egui::Id::new("ff-transport-play"));
     assert!(!h.app.playing, "and stops it");
 }
+
+// ---- shortcut rebinding (B7) -------------------------------------------------
+
+/// Edit > Keyboard Shortcuts.
+fn open_shortcuts(h: &mut Harness) {
+    h.click(egui::Id::new("ff-menu-edit"));
+    settle(h);
+    h.click(egui::Id::new("ff-edit-shortcuts"));
+    settle(h);
+}
+
+/// Click an action's Set button in the shortcuts window and press `key`.
+fn rebind(h: &mut Harness, action: &str, key: Key, modifiers: Modifiers) {
+    h.click(egui::Id::new(format!("ff-shortcut-set-{action}")));
+    h.press(key, modifiers);
+    settle(h);
+}
+
+#[test]
+fn a_shortcut_is_rebound_by_pressing_the_new_chord_and_the_old_one_stops() {
+    use crate::app::Tool;
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    open_shortcuts(&mut h);
+    rebind(&mut h, "razor-tool", Key::R, Modifiers::NONE);
+
+    h.press(Key::C, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Selection, "C is no longer the Razor key");
+    h.press(Key::R, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Razor, "R is");
+}
+
+#[test]
+fn a_chord_another_action_uses_is_refused_and_nothing_runs_while_capturing() {
+    use crate::app::Tool;
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    open_shortcuts(&mut h);
+    rebind(&mut h, "razor-tool", Key::K, Modifiers::COMMAND);
+    assert!(h.app.status.contains("Add Edit"), "the refusal names the action that has the chord: {}", h.app.status);
+    assert_eq!(video_clips(&h.app), 1, "Ctrl+K was captured, not run as Add Edit");
+
+    h.press(Key::C, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Razor, "the Razor tool kept its key");
+}
+
+#[test]
+fn escape_cancels_a_capture_and_reset_restores_every_default() {
+    use crate::app::Tool;
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    open_shortcuts(&mut h);
+
+    rebind(&mut h, "razor-tool", Key::Escape, Modifiers::NONE);
+    h.press(Key::C, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Razor, "Escape left C bound");
+
+    rebind(&mut h, "selection-tool", Key::S, Modifiers::NONE);
+    h.press(Key::S, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Selection, "S selects after the rebind");
+    h.press(Key::C, Modifiers::NONE);
+    h.press(Key::V, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Razor, "V no longer selects");
+
+    h.click(egui::Id::new("ff-shortcuts-reset"));
+    settle(&mut h);
+    h.press(Key::V, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Selection, "Reset gave V back to the Selection tool");
+}
