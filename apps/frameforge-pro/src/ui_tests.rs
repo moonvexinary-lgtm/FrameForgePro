@@ -4690,6 +4690,8 @@ fn closing_a_stacked_tab_shows_the_rest_and_the_last_panel_cannot_be_closed() {
     assert_eq!(edit_shape(&h), EDIT_WITHOUT_INSPECTOR, "closing the active tab left the media bin alone in its area");
     assert!(h.rect_of(egui::Id::new("ff-dock-tab-media-bin")).is_some(), "the media bin is shown");
 
+    // The Effects workspace shows its dock only with a clip selected.
+    h.app.selection = Some(v1_id(&h.app));
     h.app.workspace = Workspace::Effects;
     settle(&mut h);
     h.click(egui::Id::new("ff-dock-close-effect-list"));
