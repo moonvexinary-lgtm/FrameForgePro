@@ -602,6 +602,44 @@ Row 39's two remaining UI gaps, closed without an engine change.
 - **CI**: run `42537235054` - fmt, clippy `-D warnings`, check, **108 tests**,
   release build and the binary self-test.
 
+## T98 - Closing and reopening panels (CI-verified, run 50220630949)
+
+Step B8, the last of the dockable-shell plan. Every dock tab has a close
+button at its right end (`ff-dock-close-{panel key}`) unless its panel is
+the only one left in the workspace, so no workspace can be emptied.
+`dock::close` removes the panel the way a tab drag does: a tab group left
+with one panel becomes a leaf, and a split left with one side becomes that
+side. The status says "{panel} closed; View > Panels reopens it".
+
+View > Panels lists the workspace's own panels (those in its default
+layout), ticked when open (`ff-view-panel-{key}`). A click closes an open
+panel or reopens a closed one; the last open panel's item is disabled.
+`dock::reopen` puts a panel back where the default has it. It walks up
+from the panel's place in the default tree; at the first split whose other
+side still has an open panel, it splits again the smallest subtree of the
+current tree that holds all of those panels, on that split's axis and
+ratio, with the panel on its default side. With nothing else moved, any
+order of reopening rebuilds the default layout exactly, ratios included.
+A panel that was moved by hand before it was closed comes back at its
+default place, not at the moved one.
+
+A closed panel is simply absent from the workspace's tree in
+`layouts.json`, so it stays closed across a restart. The file format does
+not change, and named layouts can hold closed panels the same way.
+
+- **Tests**: `ui_tests::a_panel_closed_from_its_tab_stays_closed_across_a_restart_and_view_reopens_it_in_place`
+  (Inspector closed, restart, reopened at 340 pt with the 320 pt column kept);
+  `view_panels_closes_an_open_panel_and_reopening_in_any_order_rebuilds_the_default`
+  (Program and Timeline closed, Timeline back beside the Inspector, then
+  Program above it); `closing_a_stacked_tab_shows_the_rest_and_the_last_panel_cannot_be_closed`
+  (a stacked tab closed, Effects down to one panel with no close button and
+  its View item refused, Audio with none). `dock::tests` closes every panel
+  but one in all eight workspaces, in two orders, and reopens them back to
+  the exact default, and refuses reopening an open or foreign panel.
+- **Gaps**: no tab reorder within a strip; reopen ignores where the panel
+  was before it closed; panels cannot be opened in a workspace whose
+  default does not have them; titles still show twice.
+
 ## T97 - Edit > Keyboard Shortcuts: rebinding and keymap.json (CI-verified, run 49428615941)
 
 Step B7 of the dockable-shell plan. Edit > Keyboard Shortcuts
