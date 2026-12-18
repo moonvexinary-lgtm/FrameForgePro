@@ -43,6 +43,8 @@ impl EngineCapabilities {
             crate::models::Family::Cutie => (true, false, true, false, true, true, true, true),
             crate::models::Family::Samurai => (true, true, true, true, true, true, true, true),
             crate::models::Family::XMem => (false, false, true, false, false, false, false, true),
+            // Image matting: no prompts, frame by frame.
+            crate::models::Family::Modnet => (false, false, false, false, false, false, false, false),
             crate::models::Family::Rvm => (false, false, false, false, false, false, false, false),
             crate::models::Family::MatAnyone => (false, false, true, false, false, false, false, false),
             crate::models::Family::BuiltIn => (false, false, false, false, true, true, true, true),

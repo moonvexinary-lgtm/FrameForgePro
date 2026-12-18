@@ -52,6 +52,7 @@ pub enum Family {
     Cutie,
     Samurai,
     XMem,
+    Modnet,
     Rvm,
     MatAnyone,
     /// Implemented in Rust inside FrameForge (no weights, no runtime).
@@ -66,6 +67,7 @@ impl Family {
             Family::Cutie => "Cutie",
             Family::Samurai => "SAMURAI",
             Family::XMem => "XMem",
+            Family::Modnet => "MODNet",
             Family::Rvm => "Robust Video Matting",
             Family::MatAnyone => "MatAnyone",
             Family::BuiltIn => "FrameForge (Rust)",
@@ -233,6 +235,16 @@ const XMEM_LICENSE: LicenseRecord = LicenseRecord {
     redistribution: Redistribution::Permitted,
     note: "Already the engine FrameForge ships a protocol adapter for; pinned commit recorded in docs/PROVENANCE.md.",
     verified: Some("2026-11-01"),
+};
+
+const MODNET_LICENSE: LicenseRecord = LicenseRecord {
+    spdx: "Apache-2.0",
+    name: "Apache License 2.0",
+    url: "https://github.com/ZHKKKe/MODNet/blob/master/LICENSE",
+    commercial_use: true,
+    redistribution: Redistribution::Permitted,
+    note: "The official ZHKKKe/MODNet repository reports Apache-2.0 (SPDX id read from the GitHub API) for its code and pretrained models. The ONNX file offered is the fp32 export Hugging Face serves as Xenova/modnet (model card: apache-2.0), pinned to one commit.",
+    verified: Some("2026-12-17"),
 };
 
 const RVM_LICENSE: LicenseRecord = LicenseRecord {
@@ -421,6 +433,29 @@ pub const CATALOGUE: &[ModelDescriptor] = &[
         intended_use: "Default matting stage; model-based matting is optional and separately licensed.",
     },
     ModelDescriptor {
+        id: "modnet",
+        name: "MODNet",
+        family: Family::Modnet,
+        task: Task::Matting,
+        runtime: RuntimeKind::ExternalOnnx,
+        license: MODNET_LICENSE,
+        versions: &[ModelVersion {
+            version: "photographic-portrait",
+            variant: "onnx-fp32",
+            // Size and SHA-256 are the hub's LFS metadata for this file at
+            // this commit, read 2026-12-17 (metadata only, nothing downloaded).
+            weights: &[WeightFile {
+                url: "https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx",
+                size_bytes: Some(25_888_640),
+                sha256: Some("07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9"),
+            }],
+            approx_ram_mb: None,
+            note: "Trimap-free portrait matting, 26 MB fp32 ONNX. Trained on portraits: other subjects are unproven until measured. Speed and memory are not measured yet.",
+        }],
+        description: "Learned alpha matte for a person in frame, without a trimap.",
+        intended_use: "Optional matting stage for portrait footage, run on the CPU in an external ONNX Runtime process after the user consents to the download.",
+    },
+    ModelDescriptor {
         id: "rvm",
         name: "Robust Video Matting",
         family: Family::Rvm,
@@ -480,6 +515,14 @@ pub const DEFAULT_SELECTION_MODEL: &str = "sam2.1-tiny";
 /// preferred one ever leaves the catalogue.
 pub fn default_tracking() -> &'static ModelDescriptor {
     find(DEFAULT_TRACKING_MODEL).unwrap_or(&CATALOGUE[0])
+}
+
+/// The publisher's SHA-256 for the model's weight file named like `path`,
+/// when the catalogue has one. Without it the manager pins the first digest
+/// it measures.
+pub fn published_sha256(model_id: &str, path: &Path) -> Option<&'static str> {
+    let name = path.file_name()?.to_str()?;
+    find(model_id)?.versions.iter().flat_map(|version| version.weights.iter()).find(|weight| weight.file_name() == name)?.sha256
 }
 
 /// Whether a model may be offered as an in-app download.
@@ -730,8 +773,11 @@ impl Install {
     }
 
     /// Verify the downloaded file and, on success, mark the model installed.
-    /// The digest is computed with the one SHA-256 in the tree.
+    /// The digest is computed with the one SHA-256 in the tree. With no pin
+    /// from the caller, the catalogue's published digest is checked when
+    /// there is one.
     pub fn verify(&mut self, path: &Path, expected: Option<&str>) -> Result<String, VerifyError> {
+        let expected = expected.or_else(|| published_sha256(self.model, path));
         self.state = InstallState::Verifying;
         match verify_file(path, expected) {
             Ok(digest) => {
@@ -752,7 +798,7 @@ impl Install {
 pub enum VerifyError {
     #[error("cannot read {path}: {reason}")]
     Io { path: String, reason: String },
-    #[error("the SHA-256 of {path} is {found}, not the {expected} the user pinned")]
+    #[error("the SHA-256 of {path} is {found}, not the expected {expected}")]
     Mismatch { path: String, expected: String, found: String },
     #[error("the pinned SHA-256 is not 64 hex digits: {0}")]
     BadPin(String),

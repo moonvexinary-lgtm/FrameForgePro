@@ -398,7 +398,10 @@ impl RotoEngineState {
             self.message = Some(format!("{model_id} is not in the catalogue"));
             return;
         };
-        let expected = self.pinned_digest(model_id).map(str::to_string);
+        // The publisher's digest when the catalogue has one, else the one
+        // pinned at the first verification.
+        let published = models::published_sha256(model.id, path);
+        let expected = published.map(str::to_string).or_else(|| self.pinned_digest(model_id).map(str::to_string));
         // Hash first, so the borrow of the install record cannot overlap the
         // message write (and a long hash never holds a lock).
         match models::verify_file(path, expected.as_deref()) {
@@ -408,7 +411,11 @@ impl RotoEngineState {
                     install.file = Some(path.to_path_buf());
                     install.expected_sha256 = expected.clone();
                 }
-                self.message = Some(format!("{} verified: {digest}", model.id));
+                self.message = Some(match (published, &expected) {
+                    (Some(_), _) => format!("{} verified against the publisher's SHA-256: {digest}", model.id),
+                    (None, Some(_)) => format!("{} verified against the digest pinned at its first download: {digest}", model.id),
+                    (None, None) => format!("{} has no published SHA-256; pinned this download's: {digest}", model.id),
+                });
                 if expected.is_none() {
                     // No publisher digest was known: pin what we measured so the
                     // next verification is a real check.

@@ -92,7 +92,7 @@ pub fn find(model_id: &str) -> Option<&'static ModelCompat> {
     MATRIX.iter().find(|entry| entry.model_id == model_id)
 }
 
-const MATRIX: [ModelCompat; 8] = [
+const MATRIX: [ModelCompat; 9] = [
     ModelCompat {
         model_id: "sam2.1-tiny",
         family: Family::Sam2,
@@ -152,6 +152,16 @@ const MATRIX: [ModelCompat; 8] = [
         windows_ml: SupportStatus::Unsupported,
         candidate_providers: &["cpu"],
         note: "Legacy fallback with a real worker and a local CPU probe (0.818 fps forward at 480x270 on the target laptop). That number is a measurement, not a target for other models.",
+    },
+    ModelCompat {
+        model_id: "modnet",
+        family: Family::Modnet,
+        task: Task::Matting,
+        path: ProviderPath::OnnxRuntime,
+        onnx_export: SupportStatus::Unverified,
+        windows_ml: SupportStatus::Unverified,
+        candidate_providers: &["cpu"],
+        note: "A 26 MB fp32 ONNX export is published, but no probe has run its graph here yet. CPU first; DirectML is tried only after a measured probe on the target laptop beats CPU.",
     },
     ModelCompat {
         model_id: "rvm",
