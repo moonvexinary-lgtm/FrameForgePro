@@ -4613,6 +4613,97 @@ fn dropping_a_lone_panel_on_its_own_area_changes_nothing() {
     assert_eq!(edit_shape(&h), EDIT_DEFAULT_SHAPE, "an edge of its own area");
 }
 
+// ---- closing and reopening panels (T98) --------------------------------------
+
+/// The layout shape of `workspace`, as [`shape`] spells it.
+fn workspace_shape(h: &Harness, workspace: crate::app::Workspace) -> String {
+    shape(&crate::layouts::node_to_json(h.app.layouts.get(&workspace).expect("the workspace has been laid out")))
+}
+
+/// View > Panels > `key`: open the View menu and click the panel's item.
+fn view_panel(h: &mut Harness, key: &str) {
+    h.click(egui::Id::new("ff-menu-view"));
+    h.frame(Vec::new());
+    h.click(egui::Id::new(format!("ff-view-panel-{key}")));
+    settle(h);
+}
+
+const EDIT_WITHOUT_INSPECTOR: &str = "row(column(source-monitor,media-bin),column(program-monitor,timeline))";
+
+#[test]
+fn a_panel_closed_from_its_tab_stays_closed_across_a_restart_and_view_reopens_it_in_place() {
+    use crate::panels::PanelId;
+    let path = layout_file("close");
+    let (mut h, _) = seeded();
+    h.app.load_layouts(path.clone());
+    settle(&mut h);
+
+    h.click(egui::Id::new("ff-dock-close-inspector"));
+    settle(&mut h);
+    assert_eq!(edit_shape(&h), EDIT_WITHOUT_INSPECTOR, "the inspector's column closed with it");
+    assert!(h.rect_of(egui::Id::new("ff-dock-tab-inspector")).is_none(), "a closed panel has no tab");
+    assert_eq!(h.app.status, "Inspector closed; View > Panels reopens it");
+    assert!(path.exists(), "closing a panel saved the layouts");
+
+    let mut app = App::new();
+    app.load_layouts(path);
+    let mut restarted = Harness::new(app);
+    settle(&mut restarted);
+    assert_eq!(edit_shape(&restarted), EDIT_WITHOUT_INSPECTOR, "the panel stays closed after a restart");
+
+    view_panel(&mut restarted, "inspector");
+    assert_eq!(edit_shape(&restarted), EDIT_DEFAULT_SHAPE, "View > Panels put the inspector back where the default has it");
+    assert_eq!(restarted.app.status, "Inspector reopened");
+    assert!((edit_column_x(&restarted) - 320.0).abs() <= 1.0, "the media column kept its width");
+    let inspector = edit_area(&restarted, PanelId::Inspector);
+    assert!((inspector.width() - 340.0).abs() <= 1.0, "the inspector came back at its default 340 pt, not {}", inspector.width());
+}
+
+#[test]
+fn view_panels_closes_an_open_panel_and_reopening_in_any_order_rebuilds_the_default() {
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    view_panel(&mut h, "program-monitor");
+    view_panel(&mut h, "timeline");
+    assert_eq!(edit_shape(&h), "row(column(source-monitor,media-bin),inspector)", "both centre panels closed");
+
+    view_panel(&mut h, "timeline");
+    assert_eq!(
+        edit_shape(&h),
+        "row(column(source-monitor,media-bin),row(timeline,inspector))",
+        "with the Program monitor still closed the timeline returns beside the inspector"
+    );
+    view_panel(&mut h, "program-monitor");
+    assert_eq!(edit_shape(&h), EDIT_DEFAULT_SHAPE, "the Program monitor returns above the timeline");
+}
+
+#[test]
+fn closing_a_stacked_tab_shows_the_rest_and_the_last_panel_cannot_be_closed() {
+    use crate::app::Workspace;
+    use crate::panels::PanelId;
+    let (mut h, _) = seeded();
+    settle(&mut h);
+    let bin = edit_area(&h, PanelId::MediaBin);
+    drag_tab(&mut h, "inspector", bin.center());
+    h.click(egui::Id::new("ff-dock-close-inspector"));
+    settle(&mut h);
+    assert_eq!(edit_shape(&h), EDIT_WITHOUT_INSPECTOR, "closing the active tab left the media bin alone in its area");
+    assert!(h.rect_of(egui::Id::new("ff-dock-tab-media-bin")).is_some(), "the media bin is shown");
+
+    h.app.workspace = Workspace::Effects;
+    settle(&mut h);
+    h.click(egui::Id::new("ff-dock-close-effect-list"));
+    settle(&mut h);
+    assert_eq!(workspace_shape(&h, Workspace::Effects), "effect-controls");
+    assert!(h.rect_of(egui::Id::new("ff-dock-close-effect-controls")).is_none(), "the last panel has no close button");
+    view_panel(&mut h, "effect-controls");
+    assert_eq!(workspace_shape(&h, Workspace::Effects), "effect-controls", "View > Panels cannot close the last panel either");
+
+    h.app.workspace = Workspace::Audio;
+    settle(&mut h);
+    assert!(h.rect_of(egui::Id::new("ff-dock-close-audio-mixer")).is_none(), "a one-panel workspace has no close button");
+}
+
 // ---- toolbar and transport: tools change what a timeline click does ---------
 
 /// The V1 clips' start times, in timeline order.
