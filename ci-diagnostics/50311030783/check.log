@@ -1,0 +1,234 @@
+    Checking frameforge-core v0.1.0 (D:\a\FrameForgePro\FrameForgePro\crates\core)
+   Compiling frameforge-pro v0.1.0 (D:\a\FrameForgePro\FrameForgePro\apps\frameforge-pro)
+    Checking cpal v0.16.0
+    Checking eframe v0.36.2
+    Checking frameforge-bridge v0.1.0 (D:\a\FrameForgePro\FrameForgePro\crates\bridge)
+    Checking frameforge-roto v0.1.0 (D:\a\FrameForgePro\FrameForgePro\crates\roto)
+error[E0425]: cannot find type `PathBuf` in this scope
+  --> crates\roto\src\store.rs:12:28
+   |
+12 |     fn temp(name: &str) -> PathBuf {
+   |                            ^^^^^^^ not found in this scope
+   |
+   = note: struct `crate::tracking::tests::PathBuf` exists but is inaccessible
+help: consider importing this struct
+   |
+ 5 +     use std::path::PathBuf;
+   |
+
+error[E0425]: cannot find type `ModelStore` in this scope
+  --> crates\roto\src\store.rs:20:27
+   |
+20 |     fn downloaded(store: &ModelStore, model: &str, file: &str) -> PathBuf {
+   |                           ^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `PathBuf` in this scope
+  --> crates\roto\src\store.rs:20:67
+   |
+20 |     fn downloaded(store: &ModelStore, model: &str, file: &str) -> PathBuf {
+   |                                                                   ^^^^^^^ not found in this scope
+   |
+   = note: struct `crate::tracking::tests::PathBuf` exists but is inaccessible
+help: consider importing this struct
+   |
+ 5 +     use std::path::PathBuf;
+   |
+
+error[E0425]: cannot find value `MANIFEST_VERSION` in this scope
+  --> crates\roto\src\store.rs:40:38
+   |
+40 |         assert_eq!(manifest.version, MANIFEST_VERSION);
+   |                                      ^^^^^^^^^^^^^^^^ not found in this scope
+   |
+note: constant `crate::export::MANIFEST_VERSION` exists but is inaccessible
+  --> crates\roto\src\export.rs:99:1
+   |
+99 | const MANIFEST_VERSION: u32 = 1;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not accessible
+
+error[E0422]: cannot find struct, variant or union type `StoredFile` in this scope
+  --> crates\roto\src\store.rs:43:18
+   |
+43 |             vec![StoredFile {
+   |                  ^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `PathBuf` in this scope
+  --> crates\roto\src\store.rs:91:72
+   |
+91 |         assert_eq!(store.release("xmem").expect("release xmem"), Vec::<PathBuf>::new(), "cutie still uses the file");
+   |                                                                        ^^^^^^^ not found in this scope
+   |
+   = note: struct `crate::tracking::tests::PathBuf` exists but is inaccessible
+help: consider importing this struct
+   |
+ 5 +     use std::path::PathBuf;
+   |
+
+error[E0433]: cannot find type `Path` in this scope
+   --> crates\roto\src\store.rs:127:20
+    |
+127 |         let root = Path::new("C:\\models");
+    |                    ^^^^ use of undeclared type `Path`
+    |
+    = note: struct `crate::segment::tests::Path` exists but is inaccessible
+help: consider importing this struct
+    |
+  5 +     use std::path::Path;
+    |
+
+warning: unused import: `super::*`
+ --> crates\roto\src\store.rs:5:9
+  |
+5 |     use super::*;
+  |         ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0433]: cannot find type `ModelStore` in this scope
+  --> crates\roto\src\store.rs:30:21
+   |
+30 |         let store = ModelStore::new(&root);
+   |                     ^^^^^^^^^^ use of undeclared type `ModelStore`
+
+error[E0433]: cannot find type `Admit` in this scope
+  --> crates\roto\src\store.rs:34:73
+   |
+34 |         let stored = store.admit("xmem", &incoming, ABC, 1_800_000_000, Admit::Move).expect("admit the verified file");
+   |                                                                         ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `ModelStore` in this scope
+  --> crates\roto\src\store.rs:39:24
+   |
+39 |         let manifest = ModelStore::new(&root).manifest().expect("the manifest reads back");
+   |                        ^^^^^^^^^^ use of undeclared type `ModelStore`
+
+error[E0433]: cannot find type `ModelStore` in this scope
+  --> crates\roto\src\store.rs:59:21
+   |
+59 |         let store = ModelStore::new(&root);
+   |                     ^^^^^^^^^^ use of undeclared type `ModelStore`
+
+error[E0433]: cannot find type `Admit` in this scope
+  --> crates\roto\src\store.rs:61:61
+   |
+61 |         let stored = store.admit("xmem", &incoming, ABC, 1, Admit::Move).expect("admit");
+   |                                                             ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `ModelStore` in this scope
+  --> crates\roto\src\store.rs:80:21
+   |
+80 |         let store = ModelStore::new(&root);
+   |                     ^^^^^^^^^^ use of undeclared type `ModelStore`
+
+error[E0433]: cannot find type `Admit` in this scope
+  --> crates\roto\src\store.rs:81:90
+   |
+81 |         let first = store.admit("xmem", &downloaded(&store, "xmem", "XMem.pth"), ABC, 1, Admit::Move).expect("admit xmem");
+   |                                                                                          ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `Admit` in this scope
+  --> crates\roto\src\store.rs:83:74
+   |
+83 |         let second = store.admit("cutie-base", &second_download, ABC, 2, Admit::Move).expect("admit the same bytes for cutie");
+   |                                                                          ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `ModelStore` in this scope
+   --> crates\roto\src\store.rs:103:22
+    |
+103 |         let stored = ModelStore::new(&root).admit("xmem", &elsewhere, ABC, 5, Admit::Copy).expect("admit a copy");
+    |                      ^^^^^^^^^^ use of undeclared type `ModelStore`
+
+error[E0433]: cannot find type `Admit` in this scope
+   --> crates\roto\src\store.rs:103:79
+    |
+103 |         let stored = ModelStore::new(&root).admit("xmem", &elsewhere, ABC, 5, Admit::Copy).expect("admit a copy");
+    |                                                                               ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `ModelStore` in this scope
+   --> crates\roto\src\store.rs:111:21
+    |
+111 |         let store = ModelStore::new(&root);
+    |                     ^^^^^^^^^^ use of undeclared type `ModelStore`
+
+error[E0433]: cannot find type `Admit` in this scope
+   --> crates\roto\src\store.rs:113:76
+    |
+113 |         assert!(matches!(store.admit("xmem", &incoming, "not-a-digest", 1, Admit::Move), Err(StoreError::BadDigest(_))));
+    |                                                                            ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `Admit` in this scope
+   --> crates\roto\src\store.rs:114:74
+    |
+114 |         assert!(matches!(store.admit("no-such-model", &incoming, ABC, 1, Admit::Move), Err(StoreError::UnknownModel(_))));
+    |                                                                          ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `Admit` in this scope
+   --> crates\roto\src\store.rs:117:65
+    |
+117 |         assert!(matches!(store.admit("modnet", &modnet, ABC, 1, Admit::Move), Err(StoreError::SizeMismatch { .. })));
+    |                                                                 ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `Admit` in this scope
+   --> crates\roto\src\store.rs:121:65
+    |
+121 |         assert!(matches!(store.admit("xmem", &incoming, ABC, 1, Admit::Move), Err(StoreError::Manifest(_))));
+    |                                                                 ^^^^^ use of undeclared type `Admit`
+
+error[E0433]: cannot find type `ModelStore` in this scope
+   --> crates\roto\src\store.rs:129:47
+    |
+129 |         assert_eq!(plan.steps[0].destination, ModelStore::new(root).incoming("cutie-base", "cutie-base-mega.pth"));
+    |                                               ^^^^^^^^^^ use of undeclared type `ModelStore`
+
+error[E0433]: cannot find type `StoreError` in this scope
+   --> crates\roto\src\store.rs:113:94
+    |
+113 |         assert!(matches!(store.admit("xmem", &incoming, "not-a-digest", 1, Admit::Move), Err(StoreError::BadDigest(_))));
+    |                                                                                              ^^^^^^^^^^ use of undeclared type `StoreError`
+
+error[E0433]: cannot find type `StoreError` in this scope
+   --> crates\roto\src\store.rs:121:83
+    |
+121 |         assert!(matches!(store.admit("xmem", &incoming, ABC, 1, Admit::Move), Err(StoreError::Manifest(_))));
+    |                                                                                   ^^^^^^^^^^ use of undeclared type `StoreError`
+
+error[E0433]: cannot find type `StoreError` in this scope
+   --> crates\roto\src\store.rs:114:92
+    |
+114 |         assert!(matches!(store.admit("no-such-model", &incoming, ABC, 1, Admit::Move), Err(StoreError::UnknownModel(_))));
+    |                                                                                            ^^^^^^^^^^ use of undeclared type `StoreError`
+
+error[E0433]: cannot find type `StoreError` in this scope
+   --> crates\roto\src\store.rs:120:48
+    |
+120 |         assert!(matches!(store.manifest(), Err(StoreError::Manifest(_))));
+    |                                                ^^^^^^^^^^ use of undeclared type `StoreError`
+
+error[E0433]: cannot find type `StoreError` in this scope
+   --> crates\roto\src\store.rs:117:83
+    |
+117 |         assert!(matches!(store.admit("modnet", &modnet, ABC, 1, Admit::Move), Err(StoreError::SizeMismatch { .. })));
+    |                                                                                   ^^^^^^^^^^ use of undeclared type `StoreError`
+
+Some errors have detailed explanations: E0422, E0425, E0433.
+For more information about an error, try `rustc --explain E0422`.
+warning: `frameforge-roto` (lib test) generated 1 warning
+error: could not compile `frameforge-roto` (lib test) due to 28 previous errors; 1 warning emitted
+warning: build failed, waiting for other jobs to finish...
+warning: unused dependency `filmcraft-export`
+  --> crates\bridge\Cargo.toml:17:1
+   |
+17 | filmcraft-export = { workspace = true }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `filmcraft-export`
+help: to still use for development builds, move to `dev-dependencies`
+warning: unused dependency `frameforge-core`
+  --> crates\bridge\Cargo.toml:11:1
+   |
+11 | frameforge-core = { workspace = true }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `frameforge-core`
+warning: `frameforge-bridge` (manifest) generated 2 warnings
