@@ -70,6 +70,7 @@ pub mod runtime;
 pub mod scheduler;
 pub mod segment;
 pub mod selection;
+pub mod store;
 pub mod temporal;
 pub mod tracking;
 
