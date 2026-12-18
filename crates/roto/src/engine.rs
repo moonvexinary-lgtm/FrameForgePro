@@ -219,8 +219,10 @@ impl RuntimeProbe for NoRuntime {
     }
 }
 
-/// A probe over a directory: a model counts as installed when every file its
-/// catalogue entry names is present under `<root>/<model id>/`.
+/// A probe over the model store ([`crate::store::ModelStore`]): a model
+/// counts as installed when the store's manifest lists a file on disk for
+/// each of its catalogue files, or, for installs from before the store, when
+/// every file its catalogue entry names is present under `<root>/<model id>/`.
 pub struct FileProbe {
     root: PathBuf,
 }
@@ -238,6 +240,11 @@ impl RuntimeProbe for FileProbe {
 
     fn found_weights(&self, model_id: &str) -> Vec<PathBuf> {
         let Some(model) = find(model_id) else { return Vec::new() };
+        let wanted = model.versions.iter().map(|version| version.weights.len()).sum::<usize>();
+        let stored = crate::store::ModelStore::new(&self.root).files_for(model.id);
+        if wanted > 0 && stored.len() >= wanted {
+            return stored;
+        }
         let dir = self.root.join(model.id);
         let mut found = Vec::new();
         for version in model.versions {

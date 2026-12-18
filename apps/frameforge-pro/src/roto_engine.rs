@@ -23,6 +23,7 @@ use frameforge_roto::runtime::{self, PerformanceSettings, RuntimeReport};
 use frameforge_roto::scheduler::{JobKind, Queue};
 use frameforge_roto::segment::{SegmentPlan, SegmentRequest, plan_segment};
 use frameforge_roto::selection::{Prompt, SelectionSession};
+use frameforge_roto::store::{Admit, ModelStore};
 use frameforge_roto::tracking::{BackendRegistry, Direction};
 
 use crate::app::App;
@@ -35,6 +36,13 @@ struct DownloadRun {
     total: Option<u64>,
     /// The model this download belongs to.
     model: &'static str,
+    /// When the user pressed Download or Resume (Unix seconds): the consent
+    /// the store records.
+    consented_unix: u64,
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
 /// One backend run in flight (frame export → worker → publish).
@@ -356,7 +364,8 @@ impl RotoEngineState {
                     installed_bytes(&step.destination).unwrap_or(0),
                     step.size_bytes.map_or("an unknown size".to_string(), |bytes| bytes.to_string())
                 ));
-                self.download = Some(DownloadRun { child, destination: step.destination.clone(), total: step.size_bytes, model: plan.model });
+                self.download =
+                    Some(DownloadRun { child, destination: step.destination.clone(), total: step.size_bytes, model: plan.model, consented_unix: now_unix() });
             }
             Err(error) => self.message = Some(format!("could not start {}: {error}", command.program)),
         }
@@ -392,8 +401,16 @@ impl RotoEngineState {
         }
     }
 
-    /// Verify a downloaded file and record the digest.
+    /// Verify a file the user picked (Verify file...) and add a copy to the
+    /// model store; picking it is the consent.
     pub fn verify_and_install(&mut self, model_id: &str, path: &Path) {
+        self.verify_and_store(model_id, path, now_unix());
+    }
+
+    /// Verify a file and admit it into the model store
+    /// ([`frameforge_roto::store`]): a download in the store's `.incoming`
+    /// folder is moved under its digest, any other file is copied.
+    fn verify_and_store(&mut self, model_id: &str, path: &Path, consented_unix: u64) {
         let Some(model) = find(model_id) else {
             self.message = Some(format!("{model_id} is not in the catalogue"));
             return;
@@ -404,42 +421,75 @@ impl RotoEngineState {
         let expected = published.map(str::to_string).or_else(|| self.pinned_digest(model_id).map(str::to_string));
         // Hash first, so the borrow of the install record cannot overlap the
         // message write (and a long hash never holds a lock).
-        match models::verify_file(path, expected.as_deref()) {
-            Ok(digest) => {
+        let digest = match models::verify_file(path, expected.as_deref()) {
+            Ok(digest) => digest,
+            Err(error) => {
                 if let Some(install) = self.install_mut(model.id) {
-                    install.state = InstallState::Installed { sha256: digest.clone() };
-                    install.file = Some(path.to_path_buf());
-                    install.expected_sha256 = expected.clone();
+                    install.fail(error.to_string());
                 }
-                self.message = Some(match (published, &expected) {
-                    (Some(_), _) => format!("{} verified against the publisher's SHA-256: {digest}", model.id),
-                    (None, Some(_)) => format!("{} verified against the digest pinned at its first download: {digest}", model.id),
-                    (None, None) => format!("{} has no published SHA-256; pinned this download's: {digest}", model.id),
-                });
-                if expected.is_none() {
-                    // No publisher digest was known: pin what we measured so the
-                    // next verification is a real check.
-                    self.pinned.push((model.id, digest));
-                }
+                self.message = Some(error.to_string());
+                return;
             }
-            Err(error) => self.message = Some(error.to_string()),
+        };
+        let store = ModelStore::new(self.models_root_path());
+        let how = if path.starts_with(store.root().join(".incoming")) { Admit::Move } else { Admit::Copy };
+        let stored = match store.admit(model.id, path, &digest, consented_unix, how) {
+            Ok(stored) => stored,
+            Err(error) => {
+                if let Some(install) = self.install_mut(model.id) {
+                    install.state = InstallState::Failed { reason: format!("verified but not stored: {error}") };
+                }
+                self.message = Some(format!("{} verified ({digest}) but not stored: {error}", model.id));
+                return;
+            }
+        };
+        if let Some(install) = self.install_mut(model.id) {
+            install.state = InstallState::Installed { sha256: digest.clone() };
+            install.file = Some(stored.clone());
+            install.expected_sha256 = expected.clone();
+        }
+        let check = match (published, &expected) {
+            (Some(_), _) => "verified against the publisher's SHA-256",
+            (None, Some(_)) => "verified against the digest pinned at its first download",
+            (None, None) => "has no published SHA-256; pinned this file's",
+        };
+        self.message = Some(format!("{} {check}: {digest}; stored at {}", model.id, stored.display()));
+        if expected.is_none() {
+            // No publisher digest was known: pin what we measured so the
+            // next verification is a real check.
+            self.pinned.push((model.id, digest));
         }
     }
 
-    /// Remove a model's files from disk.
+    /// Remove a model: release its files in the model store (a file another
+    /// model still uses is kept) and delete a pre-store `<root>/<model id>`
+    /// folder if there is one.
     pub fn remove(&mut self, model_id: &str) {
-        let dir = self.models_root_path().join(model_id);
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => {
-                if let Some(install) = self.install_mut(model_id) {
-                    install.state = InstallState::NotInstalled;
-                    install.file = None;
-                }
-                self.message = Some(format!("removed {}", dir.display()));
+        let store = ModelStore::new(self.models_root_path());
+        let released = match store.release(model_id) {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                self.message = Some(format!("could not remove {model_id}: {error}"));
+                return;
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.message = Some(format!("{} is not installed", dir.display())),
-            Err(error) => self.message = Some(format!("could not remove {}: {error}", dir.display())),
+        };
+        let dir = self.models_root_path().join(model_id);
+        let legacy = match std::fs::remove_dir_all(&dir) {
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => {
+                self.message = Some(format!("could not remove {}: {error}", dir.display()));
+                return;
+            }
+        };
+        if let Some(install) = self.install_mut(model_id) {
+            install.state = InstallState::NotInstalled;
+            install.file = None;
         }
+        self.message = Some(match (released.len(), legacy) {
+            (0, false) => format!("{model_id} has nothing left to remove (a file another model shares is kept)"),
+            (count, _) => format!("removed {model_id}: {count} stored file(s) deleted{}", if legacy { " and its old model folder" } else { "" }),
+        });
     }
 
     /// Watch the running download: report bytes, verify on exit.
@@ -456,8 +506,9 @@ impl RotoEngineState {
             return;
         }
         let destination = run.destination.clone();
+        let consented = run.consented_unix;
         self.download = None;
-        self.verify_and_install(model, &destination);
+        self.verify_and_store(model, &destination, consented);
     }
 
     /// The interpreter a run would use: the one configured in the XMem runtime

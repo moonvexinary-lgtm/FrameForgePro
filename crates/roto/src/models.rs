@@ -565,7 +565,7 @@ pub struct InstallPlan {
     pub known_bytes: u64,
     /// Files whose size the catalogue could not verify.
     pub unknown_sizes: usize,
-    /// Where the model expects to find its weights at run time.
+    /// The model store the weights are admitted into ([`crate::store`]).
     pub install_root: PathBuf,
 }
 
@@ -610,7 +610,9 @@ pub fn install_plan(model_id: &str, install_root: &Path, installed: bool) -> Res
             let file_name = weight.file_name();
             steps.push(DownloadStep {
                 url: weight.url.to_string(),
-                destination: install_root.join(model.id).join(&file_name),
+                // The downloader writes into the store's incoming folder; a
+                // verified file is then admitted under its digest.
+                destination: crate::store::ModelStore::new(install_root).incoming(model.id, &file_name),
                 file_name,
                 size_bytes: weight.size_bytes,
                 resumable: true,
@@ -631,7 +633,7 @@ pub fn install_plan(model_id: &str, install_root: &Path, installed: bool) -> Res
     }
     let known_bytes = steps.iter().filter_map(|step| step.size_bytes).sum();
     let unknown_sizes = steps.iter().filter(|step| step.size_bytes.is_none()).count();
-    Ok(InstallPlan { model: model.id, steps, known_bytes, unknown_sizes, install_root: install_root.join(model.id) })
+    Ok(InstallPlan { model: model.id, steps, known_bytes, unknown_sizes, install_root: install_root.to_path_buf() })
 }
 
 /// A platform downloader invocation. FrameForge does not implement its own TLS
