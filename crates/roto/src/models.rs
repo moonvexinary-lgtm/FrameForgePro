@@ -818,6 +818,56 @@ mod tests {
         }
     }
 
+    /// MODNet's fp32 ONNX export as Hugging Face serves it at a pinned commit:
+    /// the size and SHA-256 are the hub's own LFS metadata, read 2026-12-17.
+    const MODNET_SHA256: &str = "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9";
+
+    #[test]
+    fn modnet_is_catalogued_with_its_verified_licence_exact_size_and_published_digest() {
+        let model = find("modnet").expect("MODNet is in the catalogue");
+        assert_eq!(model.task, Task::Matting);
+        assert_eq!(model.runtime, RuntimeKind::ExternalOnnx, "MODNet runs in an external ONNX Runtime process");
+        assert_eq!(model.family.label(), "MODNet");
+        assert_eq!(model.license.spdx, "Apache-2.0");
+        assert!(model.license.commercial_use);
+        assert_eq!(model.license.redistribution, Redistribution::Permitted);
+        assert!(model.license.verified.is_some());
+
+        let weights: Vec<&WeightFile> = model.versions.iter().flat_map(|version| version.weights.iter()).collect();
+        assert_eq!(weights.len(), 1, "one fp32 ONNX file");
+        let file = weights[0];
+        assert!(
+            file.url.starts_with("https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/"),
+            "the URL is pinned to a commit, not a moving branch: {}",
+            file.url
+        );
+        assert_eq!(file.size_bytes, Some(25_888_640));
+        assert_eq!(file.sha256, Some(MODNET_SHA256));
+
+        assert!(may_download("modnet"), "Apache-2.0 allows a consented in-app download");
+        let plan = install_plan("modnet", Path::new("C:\\models"), false).expect("MODNet is installable");
+        assert_eq!(plan.exact_bytes(), Some(25_888_640));
+    }
+
+    #[test]
+    fn a_published_digest_is_enforced_and_the_first_download_is_pinned_only_without_one() {
+        let dir = std::env::temp_dir().join(format!("frameforge-roto-published-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("model.onnx");
+        std::fs::write(&file, b"abc").expect("write a stand-in file");
+
+        let mut modnet = Install::new("modnet").expect("MODNet is in the catalogue");
+        match modnet.verify(&file, None) {
+            Err(VerifyError::Mismatch { expected, .. }) => assert_eq!(expected, MODNET_SHA256, "the catalogue's digest is the one checked"),
+            other => panic!("a file that is not the published one must be refused, got {other:?}"),
+        }
+        assert!(matches!(modnet.state, InstallState::Failed { .. }), "{:?}", modnet.state);
+
+        let mut xmem = Install::new("xmem").expect("XMem is in the catalogue");
+        let pinned = xmem.verify(&file, None).expect("with no published digest the first hash is pinned");
+        assert_eq!(pinned, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
     #[test]
     fn the_default_tracking_engine_is_cutie_and_xmem_is_kept_as_a_fallback() {
         assert_eq!(default_tracking().id, DEFAULT_TRACKING_MODEL);

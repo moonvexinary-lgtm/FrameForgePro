@@ -290,6 +290,16 @@ mod tests {
     }
 
     #[test]
+    fn modnet_takes_the_onnx_cpu_route_with_every_claim_unverified() {
+        let row = find("modnet").expect("MODNet has a compatibility row");
+        assert_eq!(row.task, Task::Matting);
+        assert_eq!(row.path, ProviderPath::OnnxRuntime);
+        assert_eq!(row.onnx_export, SupportStatus::Unverified, "a published file is not a probed graph");
+        assert_eq!(row.windows_ml, SupportStatus::Unverified);
+        assert_eq!(row.candidate_providers, &["cpu"], "CPU first; DirectML only after a measured probe");
+    }
+
+    #[test]
     fn cutie_and_sam_keep_their_expected_routes() {
         assert_eq!(find("cutie-base").expect("row").path, ProviderPath::PythonTorch);
         assert_eq!(find("sam2.1-tiny").expect("row").task, Task::Selection);
