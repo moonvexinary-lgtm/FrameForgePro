@@ -64,6 +64,7 @@ only, no download.
 | Cutie Base | tracking (**preferred**) | MIT | download offered | `cutie-base-mega.pth` | 140,443,788 B (134 MB) | external Python |
 | SAMURAI | tracking (optional) | Apache-2.0 | download offered | `sam2.1_hiera_base_plus.pt` (it reuses SAM 2.1) | 323,606,802 B (309 MB) | external Python |
 | XMem | tracking (legacy fallback) | MIT | download offered | `XMem.pth` | 249,026,057 B (238 MB) | external Python |
+| MODNet (added 2026-12-17) | matting | Apache-2.0 | download offered | `model.onnx` (fp32 ONNX, Hugging Face `Xenova/modnet` at commit `fa2fa54`) | 25,888,640 B (25 MB); SHA-256 published | external ONNX Runtime |
 | Robust Video Matting | matting | **GPL-3.0-or-later** | **prohibited** | — (no download offered) | — | external Python |
 | MatAnyone / MatAnyone 2 | matting | **S-Lab 1.0, non-commercial** (v2: unasserted custom licence) | **prohibited** | — (no download offered) | — | external Python |
 | Temporal QC, edge matting | QC, matting | FrameForge's own (MIT OR Apache-2.0) | built in | none | 0 B | in-process Rust |
@@ -87,6 +88,19 @@ entry even mentions them.
 * No publisher SHA-256 was available for any checkpoint from this environment, so
   the manager computes the digest after download, shows it, and lets the user pin
   it — the same posture the existing XMem flow already takes.
+* **MODNet** is the exception (Task 2, step M1). Its licence is the SPDX id GitHub
+  reports for the official `ZHKKKe/MODNet` repository (Apache-2.0, read
+  2026-12-17). The file offered is the fp32 ONNX export that Hugging Face serves as
+  `Xenova/modnet` (model card: apache-2.0), at a pinned commit, so the URL cannot
+  move under the catalogue. Its size (25,888,640 B) and SHA-256
+  (`07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9`) are the
+  hub's own LFS metadata, read the same day; a `HEAD` request confirmed both.
+  `Install::verify` and the panel's Verify check that digest and refuse any other
+  file; the first-download pin is used only for entries without a published
+  digest, and the status says which case applied. The model was trained on
+  portraits: nothing is promised for other footage, and its speed, memory and
+  ONNX operator coverage are **not measured**. The earlier audit's "~96–99 MB,
+  24.7M params" did not match the published file.
 
 ## 3. Runtimes and hardware (what may and may not be claimed)
 
