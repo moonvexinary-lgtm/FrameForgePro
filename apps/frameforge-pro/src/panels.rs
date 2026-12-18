@@ -170,10 +170,18 @@ pub fn show_layout(app: &mut App, ui: &mut egui::Ui, workspace: Workspace, body:
     for (panel, area) in &layout.panels {
         show(app, ui, *panel, crate::dock::content_rect(*area));
     }
-    let changed = app.layouts.get_mut(&workspace).is_some_and(|root| crate::dock::interact(ui, root, &layout));
-    // One finished splitter drag, tab click or tab drop is one write of
-    // `layouts.json` (T94, T95).
-    if changed {
+    let done = app.layouts.get_mut(&workspace).map(|root| crate::dock::interact(ui, root, &layout)).unwrap_or_default();
+    if let Some(panel) = done.closed {
+        app.status = closed_status(panel);
+    }
+    // One finished splitter drag, tab click, tab drop or closed panel is one
+    // write of `layouts.json` (T94, T95, T98).
+    if done.changed {
         app.save_layouts();
     }
+}
+
+/// The status line after `panel` is closed.
+pub fn closed_status(panel: PanelId) -> String {
+    format!("{} closed; View > Panels reopens it", panel.title())
 }

@@ -20,6 +20,11 @@
 //! on another area - its middle (or its tab strip) stacks it there as a tab,
 //! its outer quarter on a side splits that side ([`zone_at`],
 //! [`move_panel`], T95). Docked only: there are no floating windows.
+//!
+//! Every tab but the last panel of a workspace has a close button,
+//! `ff-dock-close-{panel key}`; [`close`] takes the panel out of the tree
+//! and [`reopen`] puts it back where the workspace's default layout has it
+//! (T98).
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
@@ -32,6 +37,9 @@ const GRAB: f32 = 6.0;
 /// The height of the tab strip along the top of every dock area. Panel
 /// minimum sizes include it.
 pub const TAB_H: f32 = 22.0;
+
+/// The width of a tab's close button, at its right end.
+const CLOSE_W: f32 = 14.0;
 
 /// The share of an area's width or height, from each side, that drops a tab
 /// as a split on that side; nearer the middle it stacks as a tab.
@@ -132,8 +140,21 @@ impl Node {
         }
     }
 
-    /// Whether this area (a leaf or a tab group) holds `panel`.
-    fn holds(&self, panel: PanelId) -> bool {
+    /// Every panel in the tree, in tree order.
+    pub fn panels(&self) -> Vec<PanelId> {
+        match self {
+            Node::Leaf(panel) => vec![*panel],
+            Node::Tabs { tabs, .. } => tabs.clone(),
+            Node::Split { a, b, .. } => {
+                let mut panels = a.panels();
+                panels.extend(b.panels());
+                panels
+            }
+        }
+    }
+
+    /// Whether this subtree holds `panel`.
+    pub fn holds(&self, panel: PanelId) -> bool {
         match self {
             Node::Leaf(p) => *p == panel,
             Node::Tabs { tabs, .. } => tabs.contains(&panel),
@@ -364,6 +385,80 @@ fn area_of(node: &Node, panel: PanelId) -> Option<&Node> {
     }
 }
 
+/// The tree without `panel`, or `None` when it is not in the tree or is the
+/// only panel left: a workspace always shows at least one panel.
+pub fn close(root: &Node, panel: PanelId) -> Option<Node> {
+    if !root.holds(panel) || root.panels().len() < 2 {
+        return None;
+    }
+    remove(root.clone(), panel)
+}
+
+/// The tree with `panel` back where `default` has it, or `None` when it is
+/// already open or `default` does not hold it.
+///
+/// Walking up from the panel's place in `default`, the first split whose
+/// other side still has an open panel decides: the smallest subtree of
+/// `root` holding every open panel of that side is split again on that
+/// split's axis and ratio, with `panel` on its default side. With nothing
+/// else moved, reopening panels in any order rebuilds `default`.
+pub fn reopen(root: &Node, default: &Node, panel: PanelId) -> Option<Node> {
+    if root.holds(panel) {
+        return None;
+    }
+    let place = path_to(default, panel, "r".to_string())?;
+    for depth in (1..place.len()).rev() {
+        let (ancestor, step) = (&place[..depth], place.as_bytes()[depth]);
+        let Some(Node::Split { axis, ratio, a, b }) = at_path(default, ancestor) else { continue };
+        let other = if step == b'a' { b } else { a };
+        let open: Vec<PanelId> = other.panels().into_iter().filter(|p| root.holds(*p)).collect();
+        if open.is_empty() {
+            continue;
+        }
+        let mut tree = root.clone();
+        let target = smallest_holding(&tree, &open, "r".to_string());
+        let node = tree.at_path_mut(&target)?;
+        let existing = std::mem::replace(node, Node::Leaf(panel));
+        *node = if step == b'a' { split(*axis, *ratio, Node::Leaf(panel), existing) } else { split(*axis, *ratio, existing, Node::Leaf(panel)) };
+        return Some(tree);
+    }
+    None
+}
+
+/// The node path of the area holding `panel`.
+fn path_to(node: &Node, panel: PanelId, path: String) -> Option<String> {
+    match node {
+        Node::Split { a, b, .. } => path_to(a, panel, format!("{path}a")).or_else(|| path_to(b, panel, format!("{path}b"))),
+        area => area.holds(panel).then_some(path),
+    }
+}
+
+/// The node at a node path, read-only.
+fn at_path<'a>(root: &'a Node, path: &str) -> Option<&'a Node> {
+    let mut node = root;
+    for step in path.strip_prefix('r')?.chars() {
+        node = match (node, step) {
+            (Node::Split { a, .. }, 'a') => a,
+            (Node::Split { b, .. }, 'b') => b,
+            _ => return None,
+        };
+    }
+    Some(node)
+}
+
+/// The path of the smallest subtree holding every panel in `panels`.
+fn smallest_holding(node: &Node, panels: &[PanelId], path: String) -> String {
+    if let Node::Split { a, b, .. } = node {
+        if panels.iter().all(|p| a.holds(*p)) {
+            return smallest_holding(a, panels, format!("{path}a"));
+        }
+        if panels.iter().all(|p| b.holds(*p)) {
+            return smallest_holding(b, panels, format!("{path}b"));
+        }
+    }
+    path
+}
+
 fn first_other(area: &Node, panel: PanelId) -> Option<PanelId> {
     match area {
         Node::Tabs { tabs, .. } => tabs.iter().copied().find(|p| *p != panel),
@@ -375,11 +470,13 @@ fn first_other(area: &Node, panel: PanelId) -> Option<PanelId> {
 /// and apply this frame's splitter drags, tab clicks and tab drops to
 /// `root`. Call after the panels are drawn, so the splitter bands sit above
 /// the panel edges they overlap. Returns whether the tree changed in a way
-/// worth persisting: a finished splitter drag, a tab brought forward, or a
-/// tab dropped somewhere new.
-pub fn interact(ui: &mut egui::Ui, root: &mut Node, layout: &Layout) -> bool {
+/// worth persisting: a finished splitter drag, a tab brought forward, a tab
+/// dropped somewhere new, or a panel closed (named in the result).
+pub fn interact(ui: &mut egui::Ui, root: &mut Node, layout: &Layout) -> Interaction {
     let mut changed = false;
     let mut dropped: Option<(PanelId, Pos2)> = None;
+    let mut closing: Option<PanelId> = None;
+    let closable = layout.areas.iter().map(|area| area.tabs.len()).sum::<usize>() > 1;
     for area in &layout.areas {
         let strip = Rect::from_min_max(area.rect.min, pos2(area.rect.max.x, (area.rect.min.y + TAB_H).min(area.rect.max.y)));
         ui.painter().rect_filled(strip, 0.0, crate::ui::BG_HEADER);
@@ -390,7 +487,8 @@ pub fn interact(ui: &mut egui::Ui, root: &mut Node, layout: &Layout) -> bool {
             let font = egui::FontId::proportional(11.0);
             let colour = if active { crate::ui::TEXT_HI } else { crate::ui::TEXT_LO };
             let galley = ui.painter().layout_no_wrap(panel.title().to_string(), font, colour);
-            let width = (galley.size().x + 20.0).min((strip.max.x - x).max(0.0));
+            let extra = if closable { CLOSE_W } else { 0.0 };
+            let width = (galley.size().x + 20.0 + extra).min((strip.max.x - x).max(0.0));
             let tab = Rect::from_min_max(pos2(x, strip.min.y), pos2(x + width, strip.max.y));
             x += width;
             if active {
@@ -415,6 +513,23 @@ pub fn interact(ui: &mut egui::Ui, root: &mut Node, layout: &Layout) -> bool {
                 && let Some(pointer) = response.interact_pointer_pos()
             {
                 dropped = Some((*panel, pointer));
+            }
+            // Registered after the tab, so the button takes its own clicks.
+            if closable && tab.width() > CLOSE_W + 6.0 {
+                let button = Rect::from_center_size(pos2(tab.max.x - 4.0 - CLOSE_W / 2.0, tab.center().y), vec2(CLOSE_W, CLOSE_W));
+                let close = ui.interact(button, egui::Id::new(format!("ff-dock-close-{}", panel.key())), egui::Sense::click());
+                let glyph = if close.hovered() { crate::ui::TEXT_HI } else { crate::ui::TEXT_LO };
+                if close.hovered() {
+                    ui.painter().rect_filled(button, 2.0, crate::ui::ACCENT_DIM);
+                }
+                let r = 3.5;
+                let c = button.center();
+                let stroke = egui::Stroke::new(1.2, glyph);
+                ui.painter().line_segment([c + vec2(-r, -r), c + vec2(r, r)], stroke);
+                ui.painter().line_segment([c + vec2(-r, r), c + vec2(r, -r)], stroke);
+                if close.on_hover_text(format!("Close {}", panel.title())).clicked() {
+                    closing = Some(*panel);
+                }
             }
         }
     }
@@ -449,7 +564,21 @@ pub fn interact(ui: &mut egui::Ui, root: &mut Node, layout: &Layout) -> bool {
         *root = tree;
         changed = true;
     }
-    changed
+    let closed = closing.and_then(|panel| close(root, panel).map(|tree| (panel, tree)));
+    if let Some((_, tree)) = &closed {
+        *root = tree.clone();
+        changed = true;
+    }
+    Interaction { changed, closed: closed.map(|(panel, _)| panel) }
+}
+
+/// What [`interact`] did to the tree this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Interaction {
+    /// The tree changed in a way worth saving.
+    pub changed: bool,
+    /// The panel whose close button was clicked, now out of the tree.
+    pub closed: Option<PanelId>,
 }
 
 /// The area under `pointer` (by the panel it shows) and the zone in it.
@@ -637,5 +766,34 @@ mod tests {
         assert!(matches!(root.at_path_mut("rbb"), Some(Node::Leaf(PanelId::Inspector))));
         assert!(root.at_path_mut("rbbb").is_none(), "a leaf has no children");
         assert!(root.at_path_mut("x").is_none(), "a path starts at the root");
+    }
+
+    #[test]
+    fn closing_every_panel_but_one_and_reopening_them_in_any_order_rebuilds_each_default() {
+        for workspace in Workspace::ALL {
+            let default = Node::default_for(workspace);
+            let panels = default.panels();
+            let orders = [panels.clone(), panels.iter().rev().copied().collect::<Vec<_>>()];
+            for order in orders {
+                let mut tree = default.clone();
+                for panel in &order[1..] {
+                    tree = close(&tree, *panel).expect("an open panel that is not the last closes");
+                }
+                assert_eq!(tree.panels(), vec![order[0]], "{workspace:?}: one panel is left");
+                assert!(close(&tree, order[0]).is_none(), "{workspace:?}: the last panel stays");
+                for panel in order[1..].iter().rev() {
+                    tree = reopen(&tree, &default, *panel).expect("a closed panel reopens");
+                }
+                assert_eq!(tree, default, "{workspace:?}: reopening in reverse of closing rebuilt the default");
+            }
+        }
+    }
+
+    #[test]
+    fn reopen_refuses_an_open_panel_or_one_the_workspace_does_not_have() {
+        let default = Node::editing();
+        assert!(reopen(&default, &default, PanelId::Timeline).is_none(), "already open");
+        assert!(reopen(&default, &default, PanelId::Export).is_none(), "not an Editing panel");
+        assert!(close(&default, PanelId::Export).is_none(), "nothing to close");
     }
 }

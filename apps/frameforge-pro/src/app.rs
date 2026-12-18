@@ -992,6 +992,34 @@ impl App {
         self.save_layouts();
     }
 
+    /// View > Panels on an open panel: take it out of the current workspace's
+    /// layout. The last panel of a workspace stays.
+    pub fn close_panel(&mut self, panel: crate::panels::PanelId) {
+        let workspace = self.workspace;
+        let root = self.layouts.entry(workspace).or_insert_with(|| crate::dock::Node::default_for(workspace));
+        match crate::dock::close(root, panel) {
+            Some(tree) => {
+                *root = tree;
+                self.status = crate::panels::closed_status(panel);
+                self.save_layouts();
+            }
+            None => self.status = format!("{} is the last panel in {}; it stays open", panel.title(), workspace.label()),
+        }
+    }
+
+    /// View > Panels on a closed panel: put it back where the workspace's
+    /// default layout has it (T98).
+    pub fn reopen_panel(&mut self, panel: crate::panels::PanelId) {
+        let workspace = self.workspace;
+        let default = crate::dock::Node::default_for(workspace);
+        let root = self.layouts.entry(workspace).or_insert_with(|| default.clone());
+        if let Some(tree) = crate::dock::reopen(root, &default, panel) {
+            *root = tree;
+            self.status = format!("{} reopened", panel.title());
+            self.save_layouts();
+        }
+    }
+
     /// View > Save Layout As: keep the current workspace's layout under
     /// `name`, replacing a layout of the same name for that workspace.
     pub fn save_layout_as(&mut self, name: &str) {
@@ -1524,6 +1552,27 @@ impl App {
                         }
                     }
                 });
+                // Panels (T98): this workspace's panels, ticked when open; a
+                // click closes an open one or reopens a closed one. The last
+                // open panel cannot be closed.
+                ui.separator();
+                ui.label(ui::hint("Panels"));
+                let workspace = self.workspace;
+                let open = self.layouts.get(&workspace).map(|root| root.panels()).unwrap_or_else(|| crate::dock::Node::default_for(workspace).panels());
+                for panel in crate::dock::Node::default_for(workspace).panels() {
+                    let shown = open.contains(&panel);
+                    let last = shown && open.len() < 2;
+                    let item = ui.add_enabled_ui(!last, |ui| ui.selectable_label(shown, panel.title())).inner;
+                    ui.interact(item.rect, egui::Id::new(format!("ff-view-panel-{}", panel.key())), egui::Sense::hover());
+                    if item.clicked() {
+                        if shown {
+                            self.close_panel(panel);
+                        } else {
+                            self.reopen_panel(panel);
+                        }
+                        ui.close();
+                    }
+                }
             });
             ui.interact(view.response.rect, egui::Id::new("ff-menu-view"), egui::Sense::hover());
 
