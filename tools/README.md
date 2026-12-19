@@ -43,3 +43,13 @@ is checked before loading.
 The worker polls stdin with `PeekNamedPipe` instead of using a blocking reader
 thread: on this Windows/Python build a blocked background stdin read starves
 `import torch`.
+
+## MODNet matting worker
+
+`modnet_worker.py` is the protocol-1 worker for MODNet (Task 2, step M3). It needs
+`onnxruntime`, `numpy` and `Pillow` in the Python it runs under and an ONNX file
+the editor's model store verified; it downloads and installs nothing, uses only
+the CPU execution provider, and refuses a file whose SHA-256 is not the one it was
+given. CI runs it without ONNX Runtime or weights
+(`crates/bridge/tests/r7_modnet_worker.rs`); real inference is still unmeasured.
+See [`docs/ROTO_ENGINE.md`](../docs/ROTO_ENGINE.md).

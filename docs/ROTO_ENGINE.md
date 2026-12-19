@@ -166,6 +166,31 @@ working): the actual selection, tracking and model-based matting of any backend.
 timing number. Wiring a real backend means installing its runtime and weights and
 pointing the workspace at a real worker; nothing in the UI pretends otherwise.
 
+### The MODNet matting worker (Task 2, step M3; real inference not yet run)
+
+`tools/modnet_worker.py` runs MODNet's ONNX graph (the catalogue's 25,888,640 B
+fp32 export) on ONNX Runtime's **CPU** execution provider, one frame at a time,
+over the same protocol 1 as XMem, so `run_job` drives it unchanged. It:
+
+* requires the model file and the 64-hex digest the editor verified, hashes the
+  file before anything loads and refuses other bytes;
+* needs `onnxruntime`, `numpy` and `Pillow` in the Python the user configured,
+  reports exactly which are missing, and installs nothing;
+* resizes as MODNet's reference ONNX demo does (short side 512 when the frame is
+  wholly above or below it, sides rounded down to multiples of 32), normalises to
+  `(x - 127.5) / 127.5`, and scales the matte back to the working size;
+* writes a **soft** 8-bit alpha per frame (`frame_%08d.png`), reports `fps` and
+  `rss_mb` with every frame, honours cancel between frames;
+* ignores `initial_mask` and `direction`: MODNet is trimap-free and per-frame.
+
+CI (`crates/bridge/tests/r7_modnet_worker.rs`) spawns the real script with the
+runner's Python and checks the handshake, the digest refusal, the
+missing-runtime error (Python started with `-S`, so ONNX Runtime is absent by
+construction), cancel/shutdown and the inference-size rule. **No inference has
+run**: there are no weights or ONNX Runtime in CI, and the graph's operator
+coverage, the matte quality and any speed or memory figure are unmeasured until
+the local probe (step M5). The app does not start this worker yet (step M4).
+
 ### The Cutie worker (written, not executed)
 
 `tools/cutie_worker.py` is a real adapter over a **user-supplied Cutie checkout**,
