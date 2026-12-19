@@ -365,6 +365,23 @@ mod tests {
     use super::*;
     use frameforge_roto::temporal::SignalKind;
 
+    #[test]
+    fn the_renderers_cache_key_follows_the_weights_not_just_the_model_name() {
+        let a = "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9";
+        let b = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let rate = FrameRate::FPS_24;
+        let key = r1_key("modnet", a, "media:clip", (64, 36), rate);
+        assert_eq!(key.model_sha256, a, "the key names the weights' digest, not a label");
+        assert_eq!(key, r1_key("modnet", a, "media:clip", (64, 36), rate), "the same inputs address the same cache");
+        assert_ne!(
+            key.cache_key(),
+            r1_key("modnet", b, "media:clip", (64, 36), rate).cache_key(),
+            "swapping the weights addresses a different cache, so a stale matte cannot be served"
+        );
+        assert_ne!(key.cache_key(), r1_key("xmem", a, "media:clip", (64, 36), rate).cache_key(), "and so does another backend");
+        assert_eq!(r1_key("xmem", b, "media:clip", (64, 36), rate).xmem_commit, frameforge_bridge::XMEM_COMMIT, "XMem keeps naming its commit");
+    }
+
     fn gate_with(changes: impl FnOnce(&mut RunGate)) -> Result<(), String> {
         let dir = std::env::temp_dir().join(format!("frameforge-roto-gate-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");

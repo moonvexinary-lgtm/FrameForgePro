@@ -1155,3 +1155,33 @@ pub fn capabilities(state: &RotoEngineState) -> Option<frameforge_roto::EngineCa
 pub fn selected_runtime(state: &RotoEngineState) -> RuntimeKind {
     find(&state.tracking_model).map(|model| model.runtime).unwrap_or(RuntimeKind::BuiltInRust)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MODNET: &str = "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9";
+
+    #[test]
+    fn a_matte_plan_runs_the_modnet_worker_on_the_stored_onnx_with_its_published_digest() {
+        let root = std::env::temp_dir().join(format!("frameforge-matte-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let state = RotoEngineState { models_root: root.display().to_string(), ..RotoEngineState::default() };
+        let refused = state.matte_plan(Path::new("python.exe")).expect_err("nothing is installed yet");
+        assert!(refused.contains("not installed"), "{refused}");
+
+        // A file where the probe finds MODNet (a pre-store folder, so no real
+        // weights are needed); the worker itself refuses bytes that are not the
+        // published ones.
+        let weights = root.join("modnet").join("model.onnx");
+        std::fs::create_dir_all(weights.parent().expect("parent")).expect("model dir");
+        std::fs::write(&weights, b"not the model").expect("stand-in file");
+        let plan = state.matte_plan(Path::new("python.exe")).expect("planned");
+        assert_eq!(plan.program, PathBuf::from("python.exe"));
+        assert_eq!(plan.weights, weights);
+        assert_eq!(plan.sha256, MODNET, "the published digest, never a pin");
+        let expected: Vec<String> =
+            ["-u", "tools/modnet_worker.py", "--model", "modnet", "--weights"].into_iter().map(str::to_string).chain([weights.display().to_string()]).collect();
+        assert_eq!(plan.args, expected);
+    }
+}
