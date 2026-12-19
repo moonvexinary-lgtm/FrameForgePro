@@ -35,9 +35,15 @@ fn temp_root(name: &str) -> PathBuf {
 }
 
 fn spawn() -> XmemWorker {
+    spawn_with(&["-u"])
+}
+
+/// Start the worker with extra interpreter flags before the script.
+fn spawn_with(flags: &[&str]) -> XmemWorker {
     let script = script();
-    let script = script.to_str().expect("a UTF-8 path");
-    XmemWorker::spawn(Path::new("python"), &["-u", script]).expect("start the MODNet worker with the runner's Python")
+    let mut args = flags.to_vec();
+    args.push(script.to_str().expect("a UTF-8 path"));
+    XmemWorker::spawn(Path::new("python"), &args).expect("start the MODNet worker with the runner's Python")
 }
 
 fn propagate(root: &Path, model: &Path, sha256: &str) -> WorkerCommand {
@@ -98,8 +104,11 @@ fn without_onnx_runtime_the_worker_says_what_is_missing_and_writes_no_matte() {
     let root = temp_root("runtime");
     let model = root.join("model.onnx");
     std::fs::write(&model, b"abc").expect("a stand-in model file");
-    let mut worker = spawn();
-    worker.handshake_timeout(WAIT).expect("handshake");
+    // `-S` leaves site-packages out, so ONNX Runtime is absent whatever this
+    // machine has installed: the precondition is explicit, not assumed.
+    let mut worker = spawn_with(&["-S", "-u"]);
+    let info = worker.handshake_timeout(WAIT).expect("handshake");
+    assert!(info.backend.contains("onnxruntime-missing"), "the handshake says the runtime is missing: {}", info.backend);
     // The digest matches the file, so the worker gets as far as its runtime.
     worker.send(&propagate(&root, &model, ABC)).expect("send propagate");
     let message = error_message(&mut worker);
