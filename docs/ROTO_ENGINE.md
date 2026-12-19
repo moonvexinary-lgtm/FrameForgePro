@@ -189,7 +189,29 @@ missing-runtime error (Python started with `-S`, so ONNX Runtime is absent by
 construction), cancel/shutdown and the inference-size rule. **No inference has
 run**: there are no weights or ONNX Runtime in CI, and the graph's operator
 coverage, the matte quality and any speed or memory figure are unmeasured until
-the local probe (step M5). The app does not start this worker yet (step M4).
+the local probe (step M5).
+
+**In the app (step M4).** Roto AI has *Matte the selected clip with MODNet
+(CPU)* (`ff-roto-matte-modnet`). `RotoEngineState::matte_plan` finds the stored
+ONNX file and the catalogue's published digest and builds `python -u
+tools/modnet_worker.py --model modnet --weights <file>`; `start_matte` puts it
+through the same gate (licence, interpreter, worker, weights, consent), frame
+export, `run_job`, double publish and temporal QC as a tracking run, and *Use
+this matte on the clip* attaches it as one undoable edit. MODNet needs no initial
+mask; the protocol's field carries a note the worker ignores. The worker's soft
+alpha reaches the R1 cache byte for byte, so preview and export use the learned
+edge, not a thresholded one.
+
+The renderer's cache key is now **bound to the weights** (`roto_run::r1_key`):
+it names the weights' SHA-256 instead of `model:{id}`, which closes the audit's
+gap — a weights swap addresses a different cache, so a stale matte cannot be
+served under a new model. XMem keeps naming its pinned commit. Mattes attached
+before this change keep their old cache directories. A digest of 64 zeros (an
+XMem run before the user pinned its weights) still shares one address; MODNet
+always has its published digest. CI covers the key and the plan
+(`roto_run::tests::the_renderers_cache_key_follows_the_weights_not_just_the_model_name`,
+`roto_engine::tests::a_matte_plan_runs_the_modnet_worker_on_the_stored_onnx_with_its_published_digest`);
+the button's click-through and a real matte are not automated.
 
 ### The Cutie worker (written, not executed)
 
