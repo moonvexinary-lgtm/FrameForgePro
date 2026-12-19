@@ -583,4 +583,127 @@ mod tests {
         assert!(error.contains("already in the export queue"), "error: {error}");
         assert_eq!(state.queue.len(), 2, "the refused job did not join the queue");
     }
+
+    // --- Task 3, step E1: every offered format, exported and decoded back ---
+
+    const E1_W: u32 = 256;
+    const E1_H: u32 = 144;
+    const E1_RATE: filmcraft_time::FrameRate = filmcraft_time::FrameRate::FPS_24;
+    const E1_FRAMES: i64 = 24;
+
+    /// One second of Bars and Tone on one video and one audio track: no files,
+    /// no downloads, the same generator the M2 proof uses.
+    fn bars_and_tone() -> (frameforge_bridge::FrameForgeProject, filmcraft_project::ItemId) {
+        use filmcraft_media::generators::GeneratorSource;
+        use filmcraft_media::{Generator, MediaSource};
+        use filmcraft_project::{ItemKind, Label, MediaClip, MediaRef, Project, SequenceSettings, TrackKind};
+
+        let duration = E1_RATE.tick_of(E1_FRAMES);
+        let mut project = Project::new("E1 export formats");
+        let info = GeneratorSource::new(Generator::BarsAndTone, E1_W, E1_H, E1_RATE, duration).info().clone();
+        let media = project.add_item(
+            info.name.clone().as_str(),
+            Label::Iris,
+            ItemKind::Media(MediaClip {
+                media: MediaRef::Generator(Generator::BarsAndTone),
+                info,
+                interpret: Default::default(),
+                mark_in: None,
+                mark_out: None,
+                markers: Vec::new(),
+                offline: false,
+                proxy: None,
+                identity: None,
+            }),
+            None,
+        );
+        let seq = project.new_sequence("Main", SequenceSettings { width: E1_W, height: E1_H, frame_rate: E1_RATE, ..Default::default() }, 1, 1, None);
+        let source = TimeRange::new(Tick::ZERO, duration);
+        let video = project.make_track_item(media, TrackKind::Video, Tick::ZERO, source, E1_RATE).expect("video item");
+        let audio = project.make_track_item(media, TrackKind::Audio, Tick::ZERO, source, E1_RATE).expect("audio item");
+        let sequence = project.sequence_mut(seq).expect("sequence");
+        sequence.video_tracks[0].items.push(video);
+        sequence.audio_tracks[0].items.push(audio);
+        (frameforge_bridge::FrameForgeProject::new(project), seq)
+    }
+
+    /// Mean absolute difference per RGB channel, in 8-bit steps.
+    fn mean_abs_rgb(a: &[u8], b: &[u8]) -> f64 {
+        let (sum, count) = a
+            .chunks_exact(4)
+            .zip(b.chunks_exact(4))
+            .fold((0u64, 0u64), |(sum, count), (x, y)| (sum + (0..3).map(|c| u64::from(x[c].abs_diff(y[c]))).sum::<u64>(), count + 3));
+        sum as f64 / count.max(1) as f64
+    }
+
+    #[test]
+    fn every_offered_format_exports_through_the_apps_settings_and_decodes_back() {
+        use std::sync::Arc;
+
+        use filmcraft_media::generators::GeneratorSource;
+        use filmcraft_media::{FrameRequest, Generator, MediaSource, open_bytes};
+
+        let (doc, seq) = bars_and_tone();
+        let sources = frameforge_bridge::ProjectSources::build(&doc).expect("sources");
+        let project = Arc::new(doc.project.clone());
+        let duration = E1_RATE.tick_of(E1_FRAMES);
+        let probe = Tick(duration.0 / 2);
+        let reference = GeneratorSource::new(Generator::BarsAndTone, E1_W, E1_H, E1_RATE, duration)
+            .video_frame(FrameRequest::full(probe))
+            .expect("reference frame")
+            .to_rgba8();
+        let dir = std::env::temp_dir().join(format!("frameforge-e1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+
+        for (format, label, extension) in FORMATS {
+            let path = dir.join(format!("e1.{extension}"));
+            let job = QueuedExport {
+                label: label.to_string(),
+                path: path.display().to_string(),
+                format: *format,
+                range: range_setting(ExportRange::EntireSequence, duration),
+                include_audio: true,
+                bitrate_kbps: 20_000,
+            };
+            let report = filmcraft_export::export(&project, seq, &super::engine_settings(&job), &sources, &filmcraft_export::Progress::default())
+                .unwrap_or_else(|error| panic!("{label}: export failed: {error}"));
+            assert!(report.bytes > 1_000, "{label}: {} bytes is not a file", report.bytes);
+
+            let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{label}: read back: {error}"));
+            let decoded = open_bytes(&format!("e1.{extension}"), bytes.into(), &filmcraft_codecs::openers())
+                .unwrap_or_else(|error| panic!("{label}: the exported file does not open: {error}"));
+            let info = decoded.info();
+            let drift = (info.duration.0 - duration.0).abs();
+            assert!(drift < 2 * E1_RATE.frame_duration().0, "{label}: duration {:?} is not one second within two frames", info.duration);
+
+            // The tone is in the file and is not silence.
+            assert!(info.has_audio(), "{label}: no audio track");
+            let audio = decoded.audio(0, 24_000, 48_000).unwrap_or_else(|error| panic!("{label}: audio decode: {error}"));
+            let peak = audio.channels.iter().flat_map(|channel| channel.iter()).fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+            assert!(peak > 0.05, "{label}: the tone decodes as silence (peak {peak})");
+
+            if *format == Format::Wav {
+                assert!(info.video.is_none(), "{label}: an audio-only export carries no picture");
+                continue;
+            }
+            let video = info.video.as_ref().unwrap_or_else(|| panic!("{label}: no video stream"));
+            assert_eq!((video.width, video.height), (E1_W, E1_H), "{label}: frame size");
+            assert_eq!(video.frame_rate, E1_RATE, "{label}: frame rate");
+            let codec = video.codec.to_ascii_lowercase();
+            let expected = match format {
+                Format::H264 => "avc",
+                Format::ProRes => "prores",
+                Format::DnxHr => "dnx",
+                Format::Mjpeg => "jpeg",
+                _ => panic!("{label}: an offered format with no expectation"),
+            };
+            assert!(codec.contains(expected), "{label}: the file says {:?}, not {expected}", video.codec);
+
+            // The decoded picture is the sequence's: bars, not black or noise.
+            let frame = decoded.video_frame(FrameRequest::full(probe)).unwrap_or_else(|error| panic!("{label}: frame decode: {error}")).to_rgba8();
+            let error = mean_abs_rgb(&frame, &reference);
+            assert!(error < 8.0, "{label}: the decoded frame differs from the bars by {error:.2} levels on average");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
