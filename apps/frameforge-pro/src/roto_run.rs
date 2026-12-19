@@ -309,15 +309,7 @@ fn execute(request: &RunRequest, cancel: &AtomicBool, progress: &Arc<Mutex<Strin
     };
 
     // 2) the R1 cache the renderer reads, from the worker's own PNGs
-    let r1_key = RotoCacheKey {
-        source_identity: identity,
-        model_sha256: format!("model:{}", request.model_id),
-        width,
-        height,
-        frame_rate: request.rate,
-        correction_ids: Vec::new(),
-        xmem_commit: request.model_id.clone(),
-    };
+    let r1_key = r1_key(&request.model_id, &request.weights_sha256, &identity, (width, height), request.rate);
     let adoption = MaskAdoption { output_dir: Path::new(&masks_dir), first_frame: first, frame_count: count, frame_rate: request.rate, width, height };
     let r1 = match MaskCache::adopt(&request.r1_root, &r1_key, &adoption) {
         Ok(frames) => Ok(format!("{frames} masks in the R1 cache {}", r1_key.cache_key())),
@@ -336,6 +328,22 @@ fn execute(request: &RunRequest, cancel: &AtomicBool, progress: &Arc<Mutex<Strin
     let provenance = provenance(&request.model_id, &request.licence, &request.weights_sha256);
 
     Ok(RunReport { summary, cache_key: Some(key.digest()), r1_key: Some(r1_key.cache_key()), item: Some(request.item), frames, killed, qc, provenance })
+}
+
+/// The renderer's cache key for one run. It names the weights' digest, so a
+/// weights swap addresses a different cache and a stale matte can never be
+/// served under the new model (T2/M4); XMem keeps naming its pinned commit,
+/// any other backend its catalogue id.
+pub fn r1_key(model_id: &str, weights_sha256: &str, source_identity: &str, working: (u32, u32), rate: FrameRate) -> RotoCacheKey {
+    RotoCacheKey {
+        source_identity: source_identity.to_string(),
+        model_sha256: weights_sha256.to_string(),
+        width: working.0,
+        height: working.1,
+        frame_rate: rate,
+        correction_ids: Vec::new(),
+        xmem_commit: if model_id.starts_with("xmem") { frameforge_bridge::XMEM_COMMIT.to_string() } else { model_id.to_string() },
+    }
 }
 
 /// One line naming exactly what a run used: the backend, its licence and the

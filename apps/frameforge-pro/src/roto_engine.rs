@@ -46,6 +46,20 @@ fn now_unix() -> u64 {
 }
 
 /// One backend run in flight (frame export → worker → publish).
+/// The learned matting backend (Task 2): MODNet on ONNX Runtime, CPU.
+pub const MATTE_MODEL: &str = "modnet";
+
+/// How a MODNet matte run would start: the worker command, the stored ONNX
+/// file and the digest it must have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MattePlan {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub weights: PathBuf,
+    /// The catalogue's published SHA-256; the worker refuses other bytes.
+    pub sha256: &'static str,
+}
+
 pub struct BackendRun {
     handle: crate::roto_run::RunHandle,
     pub model_id: String,
@@ -548,6 +562,62 @@ impl RotoEngineState {
         }
     }
 
+    /// Plan a MODNet matte: the worker on the stored ONNX file, checked
+    /// against the catalogue's published digest. Never starts anything.
+    pub fn matte_plan(&self, interpreter: &Path) -> Result<MattePlan, String> {
+        let weights = self
+            .probe()
+            .found_weights(MATTE_MODEL)
+            .into_iter()
+            .next()
+            .ok_or_else(|| "MODNet is not installed: download it from the model list first".to_string())?;
+        let sha256 = models::published_sha256(MATTE_MODEL, &weights)
+            .ok_or_else(|| format!("{} is not the catalogue's MODNet file, so its digest is unknown", weights.display()))?;
+        let args = ["-u", worker_script_for(MATTE_MODEL), "--model", MATTE_MODEL, "--weights"]
+            .into_iter()
+            .map(str::to_string)
+            .chain([weights.display().to_string()])
+            .collect();
+        Ok(MattePlan { program: interpreter.to_path_buf(), args, weights, sha256 })
+    }
+
+    /// Matte the selected clip with MODNet: the same gate, frame export, job
+    /// runner, double publish and review as a tracking run, with MODNet's
+    /// worker and the published digest. MODNet needs no initial mask.
+    pub fn start_matte(&mut self, inputs: &RunInputs) -> Result<(), String> {
+        if let Some(run) = &self.run {
+            return Err(format!("{} is already running", run.model_id));
+        }
+        crate::roto_run::gate(&self.run_gate(inputs, MATTE_MODEL))?;
+        let interpreter = self.interpreter(inputs).ok_or_else(|| "no Python interpreter is configured; set one in the runtime section below".to_string())?;
+        let plan = self.matte_plan(&interpreter)?;
+        let request = crate::roto_run::RunRequest {
+            program: plan.program,
+            args: plan.args,
+            model_id: MATTE_MODEL.to_string(),
+            licence: find(MATTE_MODEL).map(|model| model.license.spdx.to_string()).unwrap_or_default(),
+            weights_path: Some(plan.weights),
+            weights_sha256: plan.sha256.to_string(),
+            object_id: 1,
+            doc: inputs.doc.clone(),
+            item: inputs.item,
+            range: inputs.range,
+            rate: inputs.rate,
+            working: inputs.working,
+            // The protocol carries an initial mask; MODNet is trimap-free and
+            // its worker ignores this.
+            initial_mask: PathBuf::from("none (MODNet needs no initial mask)"),
+            direction: frameforge_bridge::WorkerDirection::Forward,
+            limits: frameforge_bridge::RotoJobLimits::default(),
+            cache_root: self.models_root_path().join("cache"),
+            r1_root: frameforge_bridge::default_cache_root(),
+        };
+        let handle = crate::roto_run::start(request)?;
+        self.run = Some(BackendRun { handle, model_id: MATTE_MODEL.to_string() });
+        self.message = None;
+        Ok(())
+    }
+
     /// Start a run of the selected backend on the selected clip.
     ///
     /// The interpreter, worker script and weights come from the engine's own
@@ -894,14 +964,35 @@ fn run_controls(app: &mut App, panel: &mut egui::Ui) {
             app.roto_engine.cancel_run();
             app.status = "Cancelling the backend run…".to_string();
         }
-    } else if ui::accent_button(panel, "Run on the selected clip").clicked() {
-        match RunInputs::from_app(app) {
-            Ok(inputs) => match app.roto_engine.start_run(&inputs) {
-                Ok(()) => app.status = format!("{model_id} run started"),
+    } else {
+        if ui::accent_button(panel, "Run on the selected clip").clicked() {
+            match RunInputs::from_app(app) {
+                Ok(inputs) => match app.roto_engine.start_run(&inputs) {
+                    Ok(()) => app.status = format!("{model_id} run started"),
+                    Err(error) => app.roto_engine.message = Some(error),
+                },
                 Err(error) => app.roto_engine.message = Some(error),
-            },
-            Err(error) => app.roto_engine.message = Some(error),
+            }
         }
+        // Learned matting (T2/M4): MODNet mattes every frame on its own, with
+        // no initial mask, and publishes like any run.
+        let matte_installed = app.roto_engine.probe().is_installed(MATTE_MODEL);
+        let matte = ui::full_button(panel, "Matte the selected clip with MODNet (CPU)");
+        panel.interact(matte.rect, egui::Id::new("ff-roto-matte-modnet"), egui::Sense::hover());
+        if matte.clicked() {
+            match RunInputs::from_app(app) {
+                Ok(inputs) => match app.roto_engine.start_matte(&inputs) {
+                    Ok(()) => app.status = "MODNet matte started".to_string(),
+                    Err(error) => app.roto_engine.message = Some(error),
+                },
+                Err(error) => app.roto_engine.message = Some(error),
+            }
+        }
+        panel.label(ui::hint(if matte_installed {
+            "MODNet: portrait matting, trained on people; needs onnxruntime, numpy and Pillow in the configured Python. Speed not measured."
+        } else {
+            "MODNet is not installed: download it from the model list (26 MB, Apache-2.0)."
+        }));
     }
     if let Some(message) = app.roto_engine.message.clone() {
         panel.label(egui::RichText::new(message).size(10.5).color(ui::TEXT_MID));
@@ -970,7 +1061,9 @@ fn review_controls(app: &mut App, panel: &mut egui::Ui) {
 /// keeps the one its panel already drives, and anything else uses the protocol
 /// stub, which answers honestly and refuses to fabricate masks.
 fn worker_script_for(model_id: &str) -> &'static str {
-    if model_id.starts_with("cutie") {
+    if model_id == MATTE_MODEL {
+        "tools/modnet_worker.py"
+    } else if model_id.starts_with("cutie") {
         "tools/cutie_worker.py"
     } else if model_id.starts_with("xmem") {
         "tools/xmem_worker.py"
