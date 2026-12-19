@@ -166,7 +166,7 @@ working): the actual selection, tracking and model-based matting of any backend.
 timing number. Wiring a real backend means installing its runtime and weights and
 pointing the workspace at a real worker; nothing in the UI pretends otherwise.
 
-### The MODNet matting worker (Task 2, step M3; real inference not yet run)
+### The MODNet matting worker (Task 2, step M3; measured locally in M5)
 
 `tools/modnet_worker.py` runs MODNet's ONNX graph (the catalogue's 25,888,640 B
 fp32 export) on ONNX Runtime's **CPU** execution provider, one frame at a time,
@@ -212,6 +212,35 @@ always has its published digest. CI covers the key and the plan
 (`roto_run::tests::the_renderers_cache_key_follows_the_weights_not_just_the_model_name`,
 `roto_engine::tests::a_matte_plan_runs_the_modnet_worker_on_the_stored_onnx_with_its_published_digest`);
 the button's click-through and a real matte are not automated.
+
+**Local probe (step M5, 2026-12-19; a local measurement, not CI).** With the
+user's consent the catalogue's `model.onnx` was downloaded once into the store
+(`07c308cf0fc7e6e8\model.onnx`; size and SHA-256 matched the published ones) and
+`tools/modnet_probe.py` drove the real worker over protocol 1 on 30 synthetic
+frames per run. Machine: the target laptop, AMD Ryzen 5 7530U (6 cores, 12
+threads), 16 GB, integrated Radeon, on AC power; Python 3.11.9, ONNX Runtime
+1.28.0, CPU execution provider only. Three runs per size:
+
+| Working size | Inference size | First frame (incl. session build) | Steady fps | Peak worker RSS |
+| --- | --- | --- | --- | --- |
+| 480×270 | 896×512 | 1.29–1.75 s | 1.18–1.74 | 407 MB |
+| 1280×720 | 896×512 | 1.63–1.93 s | 1.10–1.16 | 410 MB |
+
+So MODNet on this laptop's CPU is **roughly one frame per second**, almost
+independent of the working size (the worker always infers near 896×512); a
+10-second clip at 24 fps takes about 3–4 minutes. Every output was an 8-bit
+matte at the working size with soft (partial-alpha) edges. What this does **not**
+show: matte quality — the frames are synthetic shapes with no ground-truth
+alpha, so no accuracy figure exists; DirectML or any GPU provider — none was
+tried; and the editor's button end to end. The compatibility row stays
+`unverified` in code, since the rule for those cells is a test in this tree.
+
+The probe also found a bug that affected every Python worker:
+`resident_mb()` returned `None` on Windows (ctypes overflowed on the
+`GetCurrentProcess` pseudo handle without argtypes), so no progress event carried
+memory and the editor's memory ceiling could never fire. Fixed in
+`modnet_worker.py`, `cutie_worker.py` and `xmem_worker.py` and held by
+`r7_modnet_worker::every_python_worker_reports_its_own_resident_memory_on_windows`.
 
 ### The Cutie worker (written, not executed)
 

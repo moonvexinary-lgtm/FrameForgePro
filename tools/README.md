@@ -51,5 +51,8 @@ thread: on this Windows/Python build a blocked background stdin read starves
 the editor's model store verified; it downloads and installs nothing, uses only
 the CPU execution provider, and refuses a file whose SHA-256 is not the one it was
 given. CI runs it without ONNX Runtime or weights
-(`crates/bridge/tests/r7_modnet_worker.rs`); real inference is still unmeasured.
-See [`docs/ROTO_ENGINE.md`](../docs/ROTO_ENGINE.md).
+(`crates/bridge/tests/r7_modnet_worker.rs`). `modnet_probe.py` is the local probe
+(step M5): it drives the real worker over protocol 1 on synthetic frames and prints
+first-frame time, steady fps, peak RSS and alpha statistics as JSON, labelled a
+local measurement. It does not score quality (no ground truth). Results for the
+target laptop are in the ROTO_ENGINE doc. See [`docs/ROTO_ENGINE.md`](../docs/ROTO_ENGINE.md).
