@@ -95,6 +95,10 @@ def resident_mb() -> float | None:
             get_current = kernel32.GetCurrentProcess
             get_current.restype = wintypes.HANDLE
             psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            # GetCurrentProcess is the pseudo handle -1: without argtypes ctypes
+            # cannot pass it back and every figure would silently be None.
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
             ok = psapi.GetProcessMemoryInfo(get_current(), ctypes.byref(counters), ctypes.sizeof(counters))
             if ok:
                 return counters.WorkingSetSize / (1024 * 1024)
