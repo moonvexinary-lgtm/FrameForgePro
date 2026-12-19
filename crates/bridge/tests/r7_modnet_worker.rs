@@ -132,3 +132,24 @@ fn frames_are_resized_for_inference_the_way_the_published_export_expects() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "896x512;896x512;640x352;512x896;512x512");
 }
+
+#[test]
+fn every_python_worker_reports_its_own_resident_memory_on_windows() {
+    // The memory ceiling (RotoJobLimits::memory_ceiling_mb) is only as good as
+    // the figure the worker reports. GetCurrentProcess returns the pseudo
+    // handle -1; passed to GetProcessMemoryInfo without argtypes, ctypes
+    // overflows on it and the worker silently reports no memory at all, so the
+    // ceiling never fires. Found by the M5 probe.
+    let tools = script().parent().expect("tools").to_path_buf();
+    let code = "import sys; sys.path.insert(0, sys.argv[1]); import modnet_worker, cutie_worker, xmem_worker; \
+                print(';'.join(repr(m.resident_mb()) for m in (modnet_worker, cutie_worker, xmem_worker)))";
+    let output = std::process::Command::new("python").args(["-S", "-c", code, tools.to_str().expect("UTF-8")]).output().expect("run Python");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let text = String::from_utf8_lossy(&output.stdout);
+    let figures: Vec<f64> =
+        text.trim().split(';').map(|figure| figure.parse().unwrap_or_else(|_| panic!("a worker reported {figure:?}, not a size"))).collect();
+    assert_eq!(figures.len(), 3, "{text}");
+    for figure in figures {
+        assert!((1.0..65_536.0).contains(&figure), "a Python process's working set is a few MB, not {figure}");
+    }
+}
