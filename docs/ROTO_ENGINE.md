@@ -69,9 +69,27 @@ only, no download.
 | MatAnyone / MatAnyone 2 | matting | **S-Lab 1.0, non-commercial** (v2: unasserted custom licence) | **prohibited** | — (no download offered) | — | external Python |
 | Temporal QC, edge matting | QC, matting | FrameForge's own (MIT OR Apache-2.0) | built in | none | 0 B | in-process Rust |
 
-Where weights are stored: `%LOCALAPPDATA%\FrameForgePro\models\<model id>\…` by
-default, configurable in the panel. Nothing is stored inside the project file, and
-no weight is ever bundled with the application.
+Where weights are stored (Task 2, step M2): one content-addressed model store,
+`%LOCALAPPDATA%\FrameForgePro\models` by default and configurable in the panel
+(`frameforge_roto::store::ModelStore`). The downloader writes into
+`<root>\.incoming\<model id>\`; once the file is verified (against the published
+SHA-256, or the user's pin) it is moved to `<root>\<first 16 hex of its
+SHA-256>\<file>` and recorded in `<root>\manifest.json` with its digest, size, the
+models using it, its source URL, its licence and the moment the user consented
+(the Download or Verify press, in Unix seconds). A file picked with Verify file...
+is copied in and left where it was. The same bytes are stored once, whichever
+model asks for them, and Remove deletes a file only when no other model still uses
+it. The manifest is written atomically and read strictly: an unreadable one
+refuses every change instead of guessing. Installs from before the store
+(`<root>\<model id>\<file>`) are still found and run, and Remove deletes that
+folder too. The app reads the manifest only while the Roto AI model
+list is on screen (as it already checked for files there) or when a run starts;
+nothing is scanned or fetched at launch. Re-reading it on every frame the list is
+shown is a known cost, not yet cached. Nothing is
+stored inside the project file, and no weight is ever bundled with the
+application. The folder is under `FrameForgePro`, beside the app's other data,
+rather than the `FrameForge` the audit suggested, so existing installs keep their
+place.
 
 **Deliberately absent: SAM 3 and SAM 3.1.** A catalogue test fails the build if any
 entry even mentions them.
