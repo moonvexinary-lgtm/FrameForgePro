@@ -635,10 +635,13 @@ mod tests {
 
     /// Mean absolute difference per RGB channel, in 8-bit steps.
     fn mean_abs_rgb(a: &[u8], b: &[u8]) -> f64 {
+        // RGBA8: every fourth byte is alpha, which is not compared.
         let (sum, count) = a
-            .chunks_exact(4)
-            .zip(b.chunks_exact(4))
-            .fold((0u64, 0u64), |(sum, count), (x, y)| (sum + (0..3).map(|c| u64::from(x[c].abs_diff(y[c]))).sum::<u64>(), count + 3));
+            .iter()
+            .zip(b)
+            .enumerate()
+            .filter(|(index, _)| index % 4 != 3)
+            .fold((0u64, 0u64), |(sum, count), (_, (x, y))| (sum + u64::from(x.abs_diff(*y)), count + 1));
         sum as f64 / count.max(1) as f64
     }
 
@@ -697,7 +700,7 @@ mod tests {
             assert_eq!(video.frame_rate, E1_RATE, "{label}: frame rate");
             let codec = video.codec.to_ascii_lowercase();
             let expected = match format {
-                Format::H264 => "avc",
+                Format::H264 => "h.264",
                 Format::ProRes => "prores",
                 Format::DnxHr => "dnx",
                 Format::Mjpeg => "jpeg",
