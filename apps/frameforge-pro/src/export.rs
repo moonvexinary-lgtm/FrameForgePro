@@ -435,8 +435,8 @@ fn begin_next(app: &mut App) {
     });
 
     app.export.running = Some(RunningExport { progress, done, path: PathBuf::from(&job.path), label: job.label.clone() });
-    app.export.result = None;
-    app.export.error = None;
+    // The last finished job's report or failure stays on screen while the next
+    // one renders; only `poll` replaces it, when that job ends.
     app.status = format!("Exporting {} to {}…", job.label, job.path);
 }
 
@@ -467,6 +467,7 @@ pub fn poll(app: &mut App) {
             }
             Err(e) => {
                 app.export.finished.push(format!("Failed: {label}"));
+                app.export.result = None;
                 app.export.error = Some(e);
                 app.status = "Export failed".to_string();
             }
