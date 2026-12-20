@@ -290,8 +290,20 @@ on GitHub Actions (`windows-2025`); the measured baseline is `docs/BASELINE_AUDI
   relink fixture builds the offline item by hand and reads the candidate's properties with `open_path`
   (read whole, handle dropped) rather than deleting a file a Windows streaming reader holds open, so it
   does not exercise the exact "file moved out from under a cached source" crash path.
-- No 1080p editing/playback/export benchmark on the target laptop yet; CI timings are not target
-  numbers.
+- E6, the 1080p benchmark, measured **locally** on the target laptop (2026-12-20; AMD Ryzen 5 7530U,
+  12 threads, 16 GB, on AC) with `frameforge-pro bench-1080p 48` from the CI release build of run
+  `50666178750` (artifact downloaded, 27,278,820 B, self-test OK). Three runs, 1920x1080 at 24 fps, an
+  imported H.264 file on V1/A1, no effects:
+  * editing: a razor cut through `App::execute` takes 0.17-0.20 ms mean (worst 0.46 ms); an undo times
+    at about 0.00 ms, but the benchmark does not yet check that each undo restored the cut;
+  * playback: **43.0-47.7 fps at full resolution** (mean render 20.5-22.8 ms, p95 68-96 ms, worst
+    115-125 ms) and **114-133 fps at half resolution** (mean 7.4-8.6 ms, p95 8.2-10.3 ms); the audio
+    mix adds under 0.5 ms a frame;
+  * export: H.264 20.6-23.1 fps and ProRes 20.0-22.9 fps.
+  These are optimistic for real footage: the source is generated bars re-encoded as H.264 (0.2 MB for
+  3 s), so decoding is far cheaper than camera footage. Full-resolution renders have long p95/worst
+  frames, so playback can still stutter. UI painting, input latency and GPU paths are not measured. CI
+  runs `bench-1080p 4` on every push only to keep the command working; its timings describe the runner.
 - XMem CPU inference was measured **locally** on the target Ryzen 5 7530U by `tools/xmem_r3_probe.py`
   (480x270, 6 frames: 0.818 fps forward / 1.252 fps backward wall, 710.2 / 610.7 MB peak RSS, mean IoU
   0.9883 / 0.9945). `roto-bench` itself still measures only the Rust decode/scale/PNG path and prints

@@ -1,0 +1,11 @@
+FrameForge Pro bench-1080p (a local measurement unless this line is in a CI log)
+machine: 12 logical processors; windows x86_64
+sequence: 1920x1080 @ 24 fps, 48 frames per measurement
+source: 3 s of Bars and Tone encoded to H.264 + AAC in 5.26 s (0.2 MB)
+edit: 48 razor cuts, mean 0.17 ms, p95 0.36 ms, worst 0.40 ms
+edit: 48 undos, mean 0.00 ms, p95 0.01 ms, worst 0.04 ms
+playback full (1): 43.00 frames/s over 48 frames; render mean 22.80 ms, p95 95.83 ms, worst 115.25 ms; audio mix mean 0.41 ms, p95 0.49 ms, worst 1.74 ms
+playback half (0.5): 113.82 frames/s over 48 frames; render mean 8.61 ms, p95 10.30 ms, worst 10.77 ms; audio mix mean 0.13 ms, p95 0.25 ms, worst 0.29 ms
+export H264: 48 frames in 2.33 s (20.64 frames/s, 0.1 MB)
+export ProRes: 48 frames in 2.40 s (19.99 frames/s, 4.2 MB)
+not measured: UI painting and input latency, real camera footage (the source is generated bars re-encoded as H.264), GPU paths
