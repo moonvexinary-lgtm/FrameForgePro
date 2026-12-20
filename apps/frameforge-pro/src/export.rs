@@ -392,6 +392,19 @@ fn start(app: &mut App) {
     begin_next(app);
 }
 
+/// The engine settings a queued job renders with. The queue and the per-format
+/// export test (E1) share this, so what CI decodes is what the panel exports.
+fn engine_settings(job: &QueuedExport) -> ExportSettings {
+    ExportSettings {
+        format: job.format,
+        path: job.path.clone(),
+        range: job.range,
+        include_audio: job.include_audio,
+        bitrate_kbps: job.bitrate_kbps,
+        ..ExportSettings::default()
+    }
+}
+
 /// Start the oldest queued job if no render is running. Called from the frame
 /// loop, so the queue advances even while another workspace is open.
 fn begin_next(app: &mut App) {
@@ -405,14 +418,7 @@ fn begin_next(app: &mut App) {
         return;
     };
     let doc: FrameForgeProject = app.document();
-    let settings = ExportSettings {
-        format: job.format,
-        path: job.path.clone(),
-        range: job.range,
-        include_audio: job.include_audio,
-        bitrate_kbps: job.bitrate_kbps,
-        ..ExportSettings::default()
-    };
+    let settings = engine_settings(&job);
     let progress = Arc::<Progress>::default();
     let done: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
 
