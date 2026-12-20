@@ -715,4 +715,78 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // --- Task 3: the queue driver, through real renders ---------------------
+
+    /// Call `poll` the way the frame loop does until `done` holds, failing
+    /// after two minutes rather than hanging CI.
+    fn drive_until(app: &mut crate::app::App, what: &str, done: impl Fn(&crate::app::App) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            super::poll(app);
+            if done(app) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "the queue never reached: {what}; status {:?}", app.status);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_frame_loop_runs_the_queue_in_order_through_success_cancel_and_failure() {
+        use serde_json::json;
+
+        let mut app = crate::app::App::new();
+        app.execute("file.newSequence", json!({"name": "Queue", "width": 320, "height": 180, "fps": 24, "video": 1, "audio": 1})).expect("sequence");
+        let item = app.execute("file.newBarsAndTone", json!({"seconds": 10.0})).expect("bars")["item"].as_u64().expect("item id");
+        app.execute("timeline.place", json!({"item": item, "track": "V1", "audioTrack": "A1", "seconds": 0.0})).expect("place");
+        let rate = filmcraft_time::FrameRate::FPS_24;
+
+        let dir = std::env::temp_dir().join(format!("frameforge-queue-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let job = |name: &str, path: std::path::PathBuf, seconds: i64| QueuedExport {
+            label: name.to_string(),
+            path: path.display().to_string(),
+            format: Format::Mjpeg,
+            range: Some(TimeRange::new(Tick::ZERO, rate.tick_of(seconds * 24))),
+            include_audio: true,
+            bitrate_kbps: 20_000,
+        };
+        let short = dir.join("short.mov");
+        let long = dir.join("long.mov");
+        // Its parent is the first job's file, so it can never be created.
+        let impossible = short.join("impossible.mov");
+        for queued in [job("short", short.clone(), 1), job("long", long.clone(), 10), job("impossible", impossible.clone(), 1)] {
+            enqueue(&mut app.export, queued).expect("three distinct paths queue");
+        }
+        assert!(app.export.running.is_none(), "queuing alone starts nothing");
+
+        // The first frame starts the oldest job; the rest keep their order.
+        super::poll(&mut app);
+        assert_eq!(app.export.running.as_ref().map(|running| running.label.as_str()), Some("short"));
+        let waiting: Vec<&str> = app.export.queue.iter().map(|queued| queued.label.as_str()).collect();
+        assert_eq!(waiting, ["long", "impossible"]);
+        assert!(app.export.is_busy());
+
+        // It finishes; the same poll hands over to the next job.
+        drive_until(&mut app, "the long job running", |app| app.export.running.as_ref().is_some_and(|running| running.label == "long"));
+        assert_eq!(app.export.finished, ["✓ short"]);
+        assert!(app.export.result.as_deref().is_some_and(|report| report.contains("24 frames")), "report: {:?}", app.export.result);
+        assert!(std::fs::metadata(&short).is_ok_and(|meta| meta.len() > 1_000), "the finished file is on disk");
+
+        // Cancel the long one the way the panel's Cancel does.
+        app.export.running.as_ref().expect("running").progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        drive_until(&mut app, "the cancel reported", |app| app.export.finished.len() >= 2);
+        assert_eq!(app.export.finished[1], "Cancelled: long");
+        assert!(!long.exists(), "the partial file of a cancelled render is removed");
+
+        // The queue moves on to the job that cannot succeed, and reports it.
+        drive_until(&mut app, "the queue drained", |app| !app.export.is_busy());
+        assert_eq!(app.export.finished, ["✓ short", "Cancelled: long", "Failed: impossible"]);
+        assert!(app.export.error.is_some(), "the failure says why");
+        assert_eq!(app.status, "Export failed");
+        assert!(std::fs::metadata(&short).is_ok_and(|meta| meta.len() > 1_000), "a later failure leaves the earlier export alone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
