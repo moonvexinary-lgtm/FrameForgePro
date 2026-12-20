@@ -5078,6 +5078,87 @@ mod tests {
         assert!(hard_cut[2] > 0.9 && hard_cut[0] < 0.1, "undo removes the dissolve and the cut is blue: {hard_cut:?}");
     }
 
+    /// Task 3: hiding, muting and soloing a track change what preview, the mix
+    /// and an exported file contain, not just the header's state.
+    #[test]
+    fn hidden_muted_and_soloed_tracks_change_the_rendered_frame_the_mix_and_the_export() {
+        let mut app = crate::app::App::new();
+        app.execute("file.newSequence", json!({"name": "Tracks", "width": 160, "height": 90, "fps": 24, "video": 2, "audio": 2})).expect("sequence");
+        let bars = app.execute("file.newBarsAndTone", json!({"seconds": 2.0})).expect("bars")["item"].as_u64().expect("bars id");
+        let red = app.execute("file.newColorMatte", json!({"color": "#ff0000", "seconds": 2.0})).expect("matte")["item"].as_u64().expect("matte id");
+        app.execute("timeline.place", json!({"item": bars, "track": "V1", "audioTrack": "A1", "seconds": 0.0})).expect("bars on V1/A1");
+        app.execute("timeline.place", json!({"item": red, "track": "V2", "seconds": 0.0})).expect("red matte on V2");
+        let (seq_id, v1, v2, a1, a2) = {
+            let q = app.session.active_sequence().expect("sequence");
+            (app.sequence_id().expect("id"), q.video_tracks[0].id, q.video_tracks[1].id, q.audio_tracks[0].id, q.audio_tracks[1].id)
+        };
+        // The header buttons' own command, applied the way the header applies it.
+        let set = |app: &mut crate::app::App, track: filmcraft_project::TrackId, key: &'static str, on: bool| {
+            let (command, params, _) = super::track_action_command(super::TrackAction::Setting { track, key, on });
+            app.execute(command, params).expect("timeline.setTrack");
+        };
+        let one_second = Tick(TICKS_PER_SECOND);
+        let centre = |app: &mut crate::app::App| {
+            let image = app
+                .with_sources(|p, sources| filmcraft_render::render_sequence(p, seq_id, one_second, filmcraft_render::RenderOptions::default(), sources))
+                .expect("render");
+            image.get(image.w / 2, image.h / 2)
+        };
+        let loudness = |app: &mut crate::app::App| {
+            let q = app.session.active_sequence().expect("sequence").clone();
+            let mix = app.with_sources(|p, sources| filmcraft_render::audio::mix_sequence(p, &q, 48_000, 4_800, sources)).expect("mix");
+            mix.channels.iter().flat_map(|channel| channel.iter()).fold(0.0f32, |peak, sample| peak.max(sample.abs()))
+        };
+        let is_red = |px: [f32; 4]| px[0] > 0.9 && px[1] < 0.1 && px[2] < 0.1;
+
+        let top = centre(&mut app);
+        assert!(is_red(top), "V2's red matte covers the bars: {top:?}");
+        assert!(loudness(&mut app) > 0.05, "A1 carries the tone");
+
+        // Hiding V2 reveals V1; hiding V1 too leaves no picture.
+        set(&mut app, v2, super::TRACK_ENABLED, false);
+        let revealed = centre(&mut app);
+        assert!(!is_red(revealed) && revealed[3] > 0.9, "with V2 hidden the bars show: {revealed:?}");
+        set(&mut app, v1, super::TRACK_ENABLED, false);
+        let empty = centre(&mut app);
+        assert!(empty[0] < 0.05 && empty[1] < 0.05 && empty[2] < 0.05, "with both hidden nothing is drawn: {empty:?}");
+        app.undo();
+        assert_eq!(centre(&mut app), revealed, "one Ctrl+Z shows V1 again");
+
+        // Muting A1 silences the mix; soloing the empty A2 does too.
+        set(&mut app, a1, super::TRACK_MUTED, true);
+        assert!(loudness(&mut app) < 1e-4, "a muted A1 is silent");
+        set(&mut app, a1, super::TRACK_MUTED, false);
+        assert!(loudness(&mut app) > 0.05, "unmuted, the tone is back");
+        set(&mut app, a2, super::TRACK_SOLO, true);
+        assert!(loudness(&mut app) < 1e-4, "soloing A2 leaves A1 out of the mix");
+        set(&mut app, a2, super::TRACK_SOLO, false);
+
+        // The export obeys the same state: V2 hidden and A1 muted.
+        set(&mut app, a1, super::TRACK_MUTED, true);
+        let path = std::env::temp_dir().join(format!("frameforge-tracks-{}.mov", std::process::id()));
+        let settings = filmcraft_export::ExportSettings {
+            format: filmcraft_export::Format::Mjpeg,
+            path: path.display().to_string(),
+            include_audio: true,
+            ..filmcraft_export::ExportSettings::default()
+        };
+        let doc = app.document();
+        let sources = frameforge_bridge::ProjectSources::build(&doc).expect("sources");
+        filmcraft_export::export(&std::sync::Arc::new(doc.project.clone()), seq_id, &settings, &sources, &filmcraft_export::Progress::default())
+            .expect("export");
+        let bytes = std::fs::read(&path).expect("exported file");
+        let file = filmcraft_media::open_bytes("tracks.mov", bytes.into(), &filmcraft_codecs::openers()).expect("open the export");
+        let frame = file.video_frame(filmcraft_media::FrameRequest::full(one_second)).expect("decode a frame").to_rgba8();
+        let middle = (((90 / 2) * 160 + 160 / 2) * 4) as usize;
+        let rgb = &frame[middle..middle + 3];
+        assert!(!(rgb[0] > 230 && rgb[1] < 25 && rgb[2] < 25), "the exported frame shows the bars, not the hidden red: {rgb:?}");
+        let audio = file.audio(0, 48_000, 48_000).expect("decode audio");
+        let peak = audio.channels.iter().flat_map(|channel| channel.iter()).fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+        assert!(peak < 1e-3, "the exported audio of a muted track is silent: peak {peak}");
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn audio_crossfade_changes_the_rendered_samples_at_the_cut() {
         let (mut app, clips) = transition_app(false);
