@@ -10,11 +10,14 @@
 //! * `frameforge-pro catalog` — the machine-readable effects registry (JSON);
 //! * `frameforge-pro selftest` — the foundation self-test (CI runs this);
 //! * `frameforge-pro roto-bench [frames]` — the Rust-side R2 frame-export
-//!   measurement (XMem inference is reported as not measured unless installed).
+//!   measurement (XMem inference is reported as not measured unless installed);
+//! * `frameforge-pro bench-1080p [frames]` — the 1080p editing, playback and
+//!   export benchmark (Task 3).
 
 mod actions;
 mod app;
 mod audio;
+mod bench;
 mod captions;
 mod color;
 mod compositing;
@@ -52,6 +55,7 @@ fn main() -> ExitCode {
         Some("catalog") => print_catalog(),
         Some("selftest") => self_test(),
         Some("roto-bench") => roto_bench::run(&args[1..]),
+        Some("bench-1080p") => bench::run(&args[1..]),
         _ => run_gui(),
     }
 }

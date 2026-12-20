@@ -394,7 +394,7 @@ fn start(app: &mut App) {
 
 /// The engine settings a queued job renders with. The queue and the per-format
 /// export test (E1) share this, so what CI decodes is what the panel exports.
-fn engine_settings(job: &QueuedExport) -> ExportSettings {
+pub(crate) fn engine_settings(job: &QueuedExport) -> ExportSettings {
     ExportSettings {
         format: job.format,
         path: job.path.clone(),

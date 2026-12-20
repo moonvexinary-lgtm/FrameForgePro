@@ -91,6 +91,8 @@ jobs:
           ./target/release/frameforge-pro.exe selftest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./target/release/frameforge-pro.exe roto-bench 4
+          ./target/release/frameforge-pro.exe bench-1080p 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows development build
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/frameforge-rust-rewrite'
