@@ -11,7 +11,7 @@ Status legend:
 - **⬜ not implemented.**
 
 No row is marked ✅ on the strength of a screenshot, a build succeeding, or documentation. Tests run
-on GitHub Actions (`windows-2025`); the measured baseline is `docs/BASELINE_AUDIT.md`.
+on GitHub Actions (`windows-2025`). `docs/BASELINE_AUDIT.md` is the historical October 2026 baseline; this file supersedes its status lists.
 
 ## P0 — reliable editing, playback, export
 

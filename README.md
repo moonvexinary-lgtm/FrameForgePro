@@ -4,35 +4,68 @@ A unified, Rust-native video editor for Windows: **FilmCraft's** nonlinear editi
 and **EffectCraft's** compositing and motion-graphics engine in one application, with
 Premiere Pro-inspired professional workflows.
 
-> **Status: M12 core editor plus the R1/R2 Roto AI foundation — a working prototype, not yet a Resolve competitor.**
-> The complete core journey runs on real code and is CI-verified: import media, edit a
-> multitrack timeline, apply a real effect, preview it, save, reopen, export, and verify
-> the rendered file. M9 added crash-recovery autosaves, an unsaved-changes guard, and
-> keyframe-preserving parameter writes; M10 adds per-track targeting/source patching and
-> placement on V2/A2; M11 puts timeline and composition/effect edits into one
-> chronological undo history, so Ctrl+Z never undoes an unrelated edit; M12 adds export
-> overwrite confirmation, real cancellation with partial-file cleanup, and a Save /
-> Discard / Cancel guard when the window closes. Timeline headers now bind the engine's
-> real visibility, mute, solo and lock state (T1); T2 adds sequence markers on the ruler
-> with Add / Previous / Next / Clear, the **M** shortcut and click-to-jump; T3 adds move/trim
-> snapping to clip edges, the playhead and zero; T4 adds bin selection with Insert / Overwrite at
-> the playhead through the engine's real `insert` flag; T5 adds a real Source monitor with
-> source In/Out marks, source-range Insert/Overwrite and a Ripple Markers toggle; T6 adds
-> Ripple Delete with linked A/V and marker ripple, T7 adds Roll/Slip/Slide, T8 adds real
-> 12-frame video cross-dissolve and audio crossfade at the selected edit, and T9 adds Program In/Out
-> marks with Lift and Extract; T10 renames and comments the marker at the playhead, T11 chooses the
-> dissolve length and edits transition duration/alignment, T12 exports markers as CSV, and T13 edits
-> marker length and colour. R1 adds a validated cached-mask reader
-> and alpha application in `ComposedSource`, so a synthetic matte changes both preview and
-> H.264 export; R2 adds the JSON-lines worker protocol, a child-process client and the PNG
-> frame exporter (`roto-bench` measures only that Rust path). A real XMem protocol worker and
-> local R3 probe now run the official model on CPU (forward/backward accuracy, cancel and peak
-> memory are measured in `docs/ARCHITECTURE.md`); the app/UI wiring, resume, memory ceiling and
-> renderer mask-equality proof remain open. The optional Python pack and consent-based 237.5 MB
-> weights are **not shipped**; R3–R6 remain:
-> see [docs/ROTO_AI_PLAN.md](docs/ROTO_AI_PLAN.md). Nothing is stubbed or faked; the
-> honest gap list is [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md) and the current
-> baseline audit is [docs/BASELINE_AUDIT.md](docs/BASELINE_AUDIT.md).
+> **Status (2026-12-20): a working prototype editor, not yet a Resolve competitor.**
+> [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md) is the authority on what works. Its tables
+> have 33 rows verified by a named test or CI run (✅), 31 partly done (🟡) and 16 not started
+> (⬜). Nothing is stubbed or faked.
+
+**What works today, with tests in CI:**
+
+- **The core journey.** Import media, edit a multitrack timeline, apply a real effect,
+  preview it, save, reopen and export, then re-decode and check the exported file.
+- **Projects.** `.ffproj` projects with autosave and crash recovery, an unsaved-changes
+  guard, and one undo history shared by timeline and effect edits.
+- **Timeline editing.** Targeting, insert/overwrite, ripple/roll/slip/slide, markers,
+  In/Out with lift/extract, speed/freeze/reverse, transitions and captions.
+- **Tracks.** Visibility, mute and solo change what preview, the mix and the exported file
+  contain.
+- **Export.** H.264 + AAC, ProRes, DNxHR, Motion-JPEG and WAV, each exported and decoded back
+  in CI. Presets, range choice, an export queue, overwrite confirmation and cancel with
+  partial-file cleanup.
+- **Effects.** 307 EffectCraft effects run through preview and export, with typed
+  parameters and scalar keyframes.
+- **Workspaces.** Eight workspaces (Editing, Effects, Color, Audio, Compositing, Text &
+  Graphics, Masking with its Roto AI tab, and Export), on a dockable panel layout with
+  rebindable shortcuts.
+
+**Roto AI is optional and external.** No model weights or Python runtime ship with the app;
+the user installs them and consents to any download. Masks publish into a cache that preview
+and export read. The app drives these backends:
+
+- **XMem** as a tracker.
+- **Cutie** as a tracker. Its worker is written but has never been run.
+- **MODNet** for portrait matting on ONNX Runtime's CPU provider.
+
+XMem and MODNet were measured on the target laptop, locally and not in CI. See
+[docs/ROTO_ENGINE.md](docs/ROTO_ENGINE.md).
+
+**Measured on the target laptop** (Ryzen 5 7530U, local, not CI), from `bench-1080p`:
+
+- 1080p preview runs at 43–48 fps at full resolution, with slow frames up to about
+  125 ms, and at 114–133 fps at half resolution.
+- Export runs at about 20–23 fps for H.264 and for ProRes.
+- These figures are optimistic, because the source is generated bars re-encoded as H.264.
+
+**Main gaps:**
+
+- Preview quality, proxies and caching.
+- Colour scopes, curves and wheels.
+- Audio meters and automation.
+- HEVC/AV1 export and hardware encoding.
+- Multicam, interchange (OTIO/EDL), an installer.
+
+The row-by-row list is in FEATURE_PARITY. [docs/BASELINE_AUDIT.md](docs/BASELINE_AUDIT.md)
+is the historical October 2026 audit.
+
+## Command line
+
+| Command | What it does |
+|---|---|
+| `frameforge-pro` | The application window. |
+| `frameforge-pro selftest` | The foundation self-test (CI runs it on every build). |
+| `frameforge-pro catalog` | The effects registry as JSON. |
+| `frameforge-pro roto-bench [frames]` | Times the Rust frame-export path the roto workers read. |
+| `frameforge-pro bench-1080p [frames]` | The 1080p editing, playback and export benchmark. |
 
 ## One application, two engines
 

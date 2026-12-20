@@ -1,5 +1,35 @@
 # Baseline audit — FrameForge Pro
 
+> **Historical (read this first, 2026-12-20).** This audit records the state of 2026-10-22,
+> updated on 2026-10-27. It is kept as written below, and its "partial" and "missing" lists
+> are out of date. For current status, use [FEATURE_PARITY.md](FEATURE_PARITY.md); every ✅ there
+> names its test or CI run.
+>
+> Closed since this audit, with the evidence named in FEATURE_PARITY:
+>
+> | Audit item (§5/§6) | Now |
+> | --- | --- |
+> | Timeline: ripple/roll/slip/slide | Ripple delete, roll, slip and slide (T6/T7); still 🟡 |
+> | Export: queue, presets, range selection | ✅ E4, queue driven through real renders, run `50573391178` |
+> | Export: per-format verification | ✅ E3, ProRes, DNxHR, Motion-JPEG and WAV decoded back, run `50568231416` |
+> | Track visibility/mute/solo effect on output | ✅ E5, render, mix and export, run `50579182373` |
+> | UI: configurable shortcuts, layout persistence, source monitor | ✅ Rebindable keymap (T97); 🟡 saved dock layouts (T94, T98); 🟡 Source monitor (T5) |
+> | Roto AI: app wiring, job runner, timeout, memory ceiling, model management | 🟡 Roto AI tab, `run_job` with deadline/stall/memory ceiling, model catalogue and content-addressed store (R4/R5/R7, Task 2) |
+> | Mask authoring UI, captions | 🟡 Masking workspace (prompts, masks); 🟡 captions editor (T26–T46) |
+>
+> Still open from §5/§6 (FEATURE_PARITY rows ⬜ or 🟡):
+>
+> - Preview quality, proxies and caches; GPU preview.
+> - Colour scopes, curves and wheels.
+> - Audio meters and automation.
+> - Multicam and OTIO/EDL interchange.
+> - Plugin host, AI pack and installer.
+>
+> The 1080p benchmark this audit lacked was measured locally on 2026-12-20 (E6; see
+> FEATURE_PARITY's known gaps). The workspace inventory, sizes and line counts below are
+> October's figures.
+
+
 Audit date: 2026-10-22 · Updated: 2026-10-27 with R1/R2/T1-T13 and local R3 probe evidence · Auditor: coding agent (source inspection + CI evidence, no assumptions)
 
 ## 1. Exact refs inspected
